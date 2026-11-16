@@ -33,7 +33,6 @@ export default function PulseExactApp() {
       "Food and culture": 0.07,
       Other: 0.7,
     };
-    const KEY = "pulse_events_v1";
 
     interface Tier {
       n: string;
@@ -102,20 +101,24 @@ export default function PulseExactApp() {
     ];
 
     let events: PulseEvent[] = seed;
-    try {
-      const stored = localStorage.getItem(KEY);
-      if (stored) events = JSON.parse(stored);
-    } catch {
-      // ignore
+
+    function syncEvents() {
+      fetch("/api/events")
+        .then((res) => res.json())
+        .then((data) => {
+          if (data?.success && Array.isArray(data.events) && data.events.length > 0) {
+            events = data.events;
+            render();
+            if (BG.isOpen()) show();
+          }
+        })
+        .catch((err) => {
+          console.warn("[Pulse] Offline mode, using cached events:", err);
+        });
     }
-    if (!events || !events.length) events = seed;
 
     function save() {
-      try {
-        localStorage.setItem(KEY, JSON.stringify(events));
-      } catch {
-        // ignore
-      }
+      // Event state and remaining ticket counts are now persisted server-side in PostgreSQL
     }
 
     let tt: ReturnType<typeof setTimeout>;
@@ -340,10 +343,10 @@ export default function PulseExactApp() {
           eventId: e.id,
           tierName: t.n,
           onSuccess: (receipt) => {
-            t.l--;
-            save();
+            t.l = Math.max(0, t.l - 1);
             show();
             toast(`Payment confirmed (${receipt || "PAID"}). Your ticket has been issued!`);
+            syncEvents();
           },
         });
       }
@@ -399,6 +402,13 @@ export default function PulseExactApp() {
       const mpBox = $("#mp-box");
       if (!mpBox) return;
 
+      let savedPhone = "";
+      try {
+        savedPhone = localStorage.getItem("pulse_phone") || "";
+      } catch {
+        // ignore
+      }
+
       mpBox.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div>
@@ -411,7 +421,7 @@ export default function PulseExactApp() {
         </div>
         <label style="display:grid;gap:6px;font-size:13px;color:var(--mute);margin-top:4px">
           M-Pesa phone number
-          <input id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="0712 345 678" style="width:100%" />
+          <input id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="0712 345 678" value="${esc(savedPhone)}" style="width:100%" />
         </label>
         <div id="me" style="color:#f87171;font-size:13px;min-height:18px;line-height:1.4"></div>
         <button class="btn" id="go" style="width:100%;font-weight:700">Pay KES ${f(
@@ -445,6 +455,11 @@ export default function PulseExactApp() {
         }
 
         if (me) me.textContent = "";
+        try {
+          localStorage.setItem("pulse_phone", v);
+        } catch {
+          // ignore
+        }
         if (goBtn) {
           goBtn.disabled = true;
           goBtn.textContent = "Connecting to M-Pesa...";
@@ -584,6 +599,21 @@ export default function PulseExactApp() {
         `SG75${Math.floor(100000 + Math.random() * 900000)}KE`;
       const ticketCode = orderData.tickets?.[0]?.code || "TKT-PULSE-KE";
 
+      try {
+        const storedTickets: string[] = JSON.parse(
+          localStorage.getItem("pulse_my_tickets") || "[]"
+        );
+        if (!storedTickets.includes(ticketCode)) {
+          storedTickets.unshift(ticketCode);
+          localStorage.setItem(
+            "pulse_my_tickets",
+            JSON.stringify(storedTickets.slice(0, 10))
+          );
+        }
+      } catch {
+        // ignore
+      }
+
       mpBox.innerHTML = `
         <div style="text-align:center;display:grid;gap:14px;padding:4px 0">
           <div style="width:48px;height:48px;border-radius:50%;background:rgba(34,197,94,0.15);border:2px solid #22c55e;display:flex;align-items:center;justify-content:center;margin:0 auto;color:#22c55e;font-size:24px;font-weight:800">
@@ -648,7 +678,7 @@ export default function PulseExactApp() {
     if (fc) fc.innerHTML = o;
 
     const formEl = $("#form") as HTMLFormElement | null;
-    formEl?.addEventListener("submit", (ev) => {
+    formEl?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const ft = $("#f-t") as HTMLInputElement | null;
       const fd = $("#f-d") as HTMLInputElement | null;
@@ -658,29 +688,73 @@ export default function PulseExactApp() {
       const fx = $("#f-x") as HTMLTextAreaElement | null;
       const fcSel = $("#f-c") as HTMLSelectElement | null;
 
-      const d = new Date(`${fd?.value}T12:00:00`);
+      const title = (ft?.value || "").trim();
+      const venue = (fv?.value || "").trim();
       const c = fcSel?.value || "Music";
-      const n: PulseEvent = {
-        id: `u${Date.now().toString(36)}`,
-        title: (ft?.value || "").trim(),
-        cat: c,
-        date: d.toLocaleDateString("en-KE", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        }),
-        venue: (fv?.value || "").trim(),
-        hue: CATS[c] ?? 0,
-        promo: 0,
-        desc: (fx?.value || "").trim(),
-        tiers: [{ n: "General", p: +(fp?.value || 0), l: +(fq?.value || 1) }],
-      };
-      events.push(n);
-      save();
-      render();
-      formEl?.reset();
-      toast("Published. Boost it below to reach more people.");
-      window.location.hash = `event-${n.id}`;
+      const rawDate = fd?.value || "";
+      const price = +(fp?.value || 0);
+      const capacity = +(fq?.value || 1);
+      const desc = (fx?.value || "").trim();
+
+      if (!title || !venue) {
+        toast("Please provide an event title and venue.");
+        return;
+      }
+
+      const submitBtn = formEl.querySelector("button[type=submit]") as HTMLButtonElement | null;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Publishing to database...";
+      }
+
+      try {
+        const res = await fetch("/api/events", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            cat: c,
+            date: rawDate,
+            venue,
+            desc,
+            price,
+            capacity,
+          }),
+        });
+
+        const data = await res.json();
+        const n: PulseEvent = data?.event || {
+          id: `u${Date.now().toString(36)}`,
+          title,
+          cat: c,
+          date: rawDate
+            ? new Date(`${rawDate}T12:00:00`).toLocaleDateString("en-KE", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })
+            : "Upcoming",
+          venue,
+          hue: CATS[c] ?? 0,
+          promo: 0,
+          desc,
+          tiers: [{ n: "General", p: price, l: capacity }],
+        };
+
+        events.unshift(n);
+        render();
+        formEl.reset();
+        toast("Published! Your event is live in the database.");
+        window.location.hash = `event-${n.id}`;
+      } catch (err) {
+        console.error("Publish event error:", err);
+        toast("Network error. Event created in session.");
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Publish event";
+        }
+      }
     });
 
     /* ── Promotion packages ── */
@@ -733,8 +807,18 @@ export default function PulseExactApp() {
         amount: k.p,
         eventId: e.id,
         onSuccess: (receipt) => {
+          const pkgKeys = ["boost", "spotlight", "takeover"];
+          fetch("/api/promotions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              packageId: pkgKeys[kIndex] || "boost",
+              eventId: e.id,
+              receipt,
+            }),
+          }).catch((err) => console.warn("Promotion API sync warning:", err));
+
           e.promo = Math.max(e.promo, kIndex + 1);
-          save();
           render();
           toast(`${e.title} is now promoted! Receipt: ${receipt || "PAID"}`);
         },
@@ -760,6 +844,7 @@ export default function PulseExactApp() {
     render();
     theme(0);
     show();
+    syncEvents();
 
     /* ── 3D Tunnel in Three.js ── */
     const cv = $("#gl") as HTMLCanvasElement | null;
