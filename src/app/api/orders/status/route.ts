@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { orderStore } from "@/lib/mpesa";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { createOrderAccessToken, createTicketAccessToken } from "@/lib/tickets";
 
 export async function GET(req: NextRequest) {
   try {
@@ -37,14 +38,17 @@ export async function GET(req: NextRequest) {
         : await query.eq("id", orderId).maybeSingle();
 
       if (!dbErr && dbOrder) {
-        let tickets: { code: string; hash: string }[] = [];
+        let tickets: { code: string; accessToken: string }[] = [];
         if (dbOrder.status === "paid") {
           const { data: dbTickets } = await supabaseAdmin
             .from("tickets")
-            .select("code, hash")
+            .select("code")
             .eq("order_id", dbOrder.id);
           if (dbTickets) {
-            tickets = dbTickets;
+            tickets = dbTickets.map((t) => ({
+              code: t.code,
+              accessToken: createTicketAccessToken(t.code),
+            }));
           }
         }
 
@@ -52,6 +56,7 @@ export async function GET(req: NextRequest) {
           success: true,
           status: dbOrder.status,
           orderId: dbOrder.id,
+          orderUrl: `/orders/${dbOrder.id}?token=${encodeURIComponent(createOrderAccessToken(dbOrder.id))}`,
           checkoutRequestId: dbOrder.checkout_request_id,
           mpesaReceipt: dbOrder.mpesa_receipt,
           amount: dbOrder.amount_kes,
@@ -78,7 +83,10 @@ export async function GET(req: NextRequest) {
         mpesaReceipt: memOrder.mpesaReceipt,
         amount: memOrder.amount,
         phone: memOrder.phone,
-        tickets: memOrder.tickets || [],
+        tickets: (memOrder.tickets || []).map((t) => ({
+          code: t.code,
+          accessToken: createTicketAccessToken(t.code),
+        })),
       });
     }
 

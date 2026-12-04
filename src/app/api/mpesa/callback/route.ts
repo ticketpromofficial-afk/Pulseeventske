@@ -1,39 +1,78 @@
+import { timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { orderStore } from "@/lib/mpesa";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { generateTicketId, hashTicket } from "@/lib/tickets";
 import { sendTicketSMS } from "@/lib/notifications";
+import { logAudit } from "@/lib/auth";
+import { getTrustedProxyIp } from "@/lib/rate-limit";
+import { issueTicketsForPaidOrder } from "@/lib/order-settlement";
+import { memorySponsorships } from "@/lib/sponsorships";
 
 interface DarajaCallbackItem {
   Name: string;
   Value?: string | number;
 }
 
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const rawBody = await req.json();
-    console.log("M-Pesa Webhook Callback received:", JSON.stringify(rawBody));
+    const allowedIps = (process.env.MPESA_ALLOWED_IPS || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (allowedIps.length > 0) {
+      const clientIp = getTrustedProxyIp(req);
+      if (!allowedIps.includes(clientIp)) {
+        return NextResponse.json(
+          { ResultCode: 1, ResultDesc: "Forbidden IP" },
+          { status: 403 }
+        );
+      }
+    }
 
+    const expectedToken = process.env.MPESA_CALLBACK_SECRET?.trim();
+    if (expectedToken) {
+      const provided = req.nextUrl.searchParams.get("token") || "";
+      if (!provided || !safeEqual(provided, expectedToken)) {
+        return NextResponse.json(
+          { ResultCode: 1, ResultDesc: "Forbidden" },
+          { status: 403 }
+        );
+      }
+    } else if (
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_UNAUTHENTICATED_MPESA_CALLBACK !== "true"
+    ) {
+      console.error("MPESA_CALLBACK_SECRET is missing in production.");
+      return NextResponse.json(
+        { ResultCode: 1, ResultDesc: "Callback authentication not configured" },
+        { status: 403 }
+      );
+    }
+
+    const rawBody = await req.json();
     const stk = rawBody?.Body?.stkCallback || rawBody;
     const checkoutRequestId = stk?.CheckoutRequestID;
     const resultCode = Number(stk?.ResultCode);
     const resultDesc = stk?.ResultDesc || "No description provided";
 
     if (!checkoutRequestId) {
-      console.warn("M-Pesa callback missing CheckoutRequestID");
       return NextResponse.json({ ResultCode: 0, ResultDesc: "Accepted" });
     }
 
     // 1. Audit raw callback payload in Supabase payment_events table
     if (supabaseAdmin) {
-      try {
-        await supabaseAdmin.from("payment_events").insert({
-          checkout_request_id: checkoutRequestId,
-          payload: rawBody,
-        });
-      } catch (auditErr) {
-        console.error("Failed to audit payment event:", auditErr);
-      }
+      await supabaseAdmin.from("payment_events").insert({
+        checkout_request_id: checkoutRequestId,
+        payload: rawBody,
+      });
     }
 
     // 2. Handle Payment Success (ResultCode === 0)
@@ -44,107 +83,147 @@ export async function POST(req: NextRequest) {
         items.find((i) => i.Name === name)?.Value;
 
       const amount = Number(getVal("Amount") || 0);
-      const receiptNumber = String(getVal("MpesaReceiptNumber") || `MP-${Date.now()}`);
+      const receiptNumber = String(
+        getVal("MpesaReceiptNumber") || `MP-${Date.now()}`
+      );
       const phone = String(getVal("PhoneNumber") || "");
 
-      // Execute Supabase atomic confirmation
+      let eventTitle = "TicketProm Event";
+      let tierName = "Ticket Pass";
+      let firstTicketCode = "";
+      let recipientPhone = phone;
+
       if (supabaseAdmin) {
-        try {
-          const { data: confirmRes, error: confirmErr } =
-            await supabaseAdmin.rpc("confirm_reservation", {
-              p_checkout_request_id: checkoutRequestId,
-              p_receipt_number: receiptNumber,
-              p_paid_amount: amount,
+        const { data: confirmRes, error: confirmErr } =
+          await supabaseAdmin.rpc("confirm_reservation", {
+            p_checkout_request_id: checkoutRequestId,
+            p_receipt_number: receiptNumber,
+            p_paid_amount: Math.round(amount),
+          });
+
+        if (confirmErr) {
+          console.error("Supabase confirm_reservation error:", confirmErr);
+        } else if (confirmRes?.overbooked) {
+          await logAudit({
+            actorEmail: phone || "daraja",
+            action: "order.overbooked_refund_due",
+            entityType: "order",
+            entityId: confirmRes.order_id || checkoutRequestId,
+            metadata: { checkoutRequestId, receiptNumber, amount },
+            req,
+          });
+        } else if (confirmRes?.success && !confirmRes.already_paid) {
+          recipientPhone = confirmRes.phone || phone;
+
+          if (
+            confirmRes.order_type !== "promotion" &&
+            confirmRes.order_type !== "sponsorship"
+          ) {
+            const issued = await issueTicketsForPaidOrder({
+              orderId: confirmRes.order_id,
+              receiptNumber,
+              paidAmountKes: Math.round(amount),
             });
-
-          if (confirmErr) {
-            console.error("Supabase confirm_reservation error:", confirmErr);
-          } else if (confirmRes?.success && !confirmRes.already_paid) {
-            // Generate cryptographically verifiable tickets
-            const qty = Number(confirmRes.quantity) || 1;
-            const ticketInserts = [];
-            for (let i = 0; i < qty; i++) {
-              const code = generateTicketId();
-              const hash = hashTicket(code);
-              ticketInserts.push({
-                order_id: confirmRes.order_id,
-                event_id: confirmRes.event_id,
-                tier_id: confirmRes.tier_id,
-                code,
-                hash,
-                phone: confirmRes.phone || phone,
-                status: "valid",
-              });
-            }
-
-            const { error: ticketErr } = await supabaseAdmin
-              .from("tickets")
-              .insert(ticketInserts);
-
-            if (ticketErr) {
-              console.error("Failed to insert tickets in Supabase:", ticketErr);
-            }
+            firstTicketCode = issued[0]?.code || "";
           }
-        } catch (dbErr) {
-          console.error("Error processing confirm_reservation in Supabase:", dbErr);
+
+          await logAudit({
+            actorEmail: recipientPhone,
+            action:
+              confirmRes.order_type === "promotion"
+                ? "promotion.paid"
+                : confirmRes.order_type === "sponsorship"
+                ? "sponsorship.paid"
+                : "order.paid",
+            entityType: "order",
+            entityId: confirmRes.order_id,
+            metadata: {
+              checkoutRequestId,
+              receiptNumber,
+              amount,
+              eventId: confirmRes.event_id,
+            },
+            req,
+          });
         }
       }
 
-      // Update in-memory order store
-      const order = orderStore.get(checkoutRequestId);
-      if (order) {
-        const generatedTickets = (order.tickets && order.tickets.length > 0)
-          ? order.tickets
-          : [
-              {
-                code: generateTicketId(),
-                hash: hashTicket(generateTicketId()),
-              },
-            ];
-
+      const memOrder = orderStore.get(checkoutRequestId);
+      if (memOrder) {
+        let tickets = memOrder.tickets || [];
+        if (
+          memOrder.orderType !== "promotion" &&
+          memOrder.orderType !== "sponsorship" &&
+          tickets.length === 0
+        ) {
+          const qty = memOrder.quantity || 1;
+          tickets = Array.from({ length: qty }).map(() => {
+            const code = generateTicketId();
+            return { code, hash: hashTicket(code) };
+          });
+        }
         orderStore.set(checkoutRequestId, {
-          ...order,
+          ...memOrder,
           status: "paid",
           mpesaReceipt: receiptNumber,
-          tickets: generatedTickets,
+          tickets,
         });
+        if (memOrder.orderType === "sponsorship" && memOrder.sponsorshipId) {
+          const spIdx = memorySponsorships.findIndex((s) => s.id === memOrder.sponsorshipId);
+          if (spIdx >= 0) {
+            memorySponsorships[spIdx] = {
+              ...memorySponsorships[spIdx],
+              payment_status: "paid",
+              mpesa_receipt: receiptNumber,
+              status: "pending",
+            };
+          }
+        }
+        if (!firstTicketCode && tickets[0]?.code) {
+          firstTicketCode = tickets[0].code;
+        }
+        if (memOrder.eventTitle) eventTitle = memOrder.eventTitle;
+        if (memOrder.tierName) tierName = memOrder.tierName;
+        recipientPhone = recipientPhone || memOrder.phone;
+      }
 
+      if (memOrder && !supabaseAdmin && firstTicketCode && recipientPhone) {
         sendTicketSMS({
-          phone: order.phone,
-          eventTitle: "Pulse Event",
-          tierName: "Ticket Pass",
-          ticketCode: generatedTickets[0]?.code || "TKT-PULSE",
+          phone: recipientPhone,
+          eventTitle,
+          tierName,
+          ticketCode: firstTicketCode,
           receiptNumber,
         }).catch((err) => console.error("Ticket SMS notification error:", err));
       }
     } else {
-      // 3. Handle Payment Failure / Cancellation (ResultCode !== 0)
-      console.log(`Payment failed for ${checkoutRequestId}: ${resultDesc} (Code: ${resultCode})`);
-
+      // 3. Payment Failed / Cancelled
       if (supabaseAdmin) {
-        try {
-          await supabaseAdmin.rpc("release_reservation", {
-            p_checkout_request_id: checkoutRequestId,
-          });
-        } catch (releaseErr) {
-          console.error("Supabase release_reservation error:", releaseErr);
-        }
+        await supabaseAdmin.rpc("release_reservation", {
+          p_checkout_request_id: checkoutRequestId,
+        });
       }
 
-      const order = orderStore.get(checkoutRequestId);
-      if (order) {
+      const memOrder = orderStore.get(checkoutRequestId);
+      if (memOrder) {
         orderStore.set(checkoutRequestId, {
-          ...order,
+          ...memOrder,
           status: "failed",
         });
       }
+
+      await logAudit({
+        action: "order.payment_failed",
+        entityType: "checkout_request",
+        entityId: checkoutRequestId,
+        metadata: { resultCode, resultDesc },
+        req,
+      });
     }
 
-    // Safaricom Daraja expects standard acknowledgment:
     return NextResponse.json({ ResultCode: 0, ResultDesc: "Accepted" });
   } catch (error) {
     console.error("Error in M-Pesa callback handler:", error);
-    // Still return 200 so Safaricom does not spam retries on unhandled server error
     return NextResponse.json({ ResultCode: 0, ResultDesc: "Accepted" });
   }
 }

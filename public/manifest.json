@@ -1,12 +1,12 @@
 {
-  "name": "Pulse Events KE",
-  "short_name": "Pulse KE",
-  "description": "Discover, buy tickets, and promote unforgettable events across Kenya",
-  "start_url": "/scanner",
+  "name": "TicketProm",
+  "short_name": "TicketProm",
+  "description": "Discover, buy tickets, secure event sponsors, and promote unforgettable events across Kenya",
+  "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#07100b",
-  "theme_color": "#07100b",
+  "background_color": "#ffffff",
+  "theme_color": "#0b0d0c",
   "icons": [
     {
       "src": "/icons/icon-192.png",

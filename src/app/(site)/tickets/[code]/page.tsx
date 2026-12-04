@@ -1,22 +1,138 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { Suspense, use, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
+import QRCode from "qrcode";
+import { Printer, Download, Copy, Check, Share2, Calendar, ArrowRightLeft, MapPin } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import Footer from "@/components/ui/Footer";
+import BackButton from "@/components/ui/BackButton";
+import { formatKES } from "@/lib/format";
+import { downloadTicketPdf } from "@/lib/pdf-ticket";
 
 interface TicketProps {
   params: Promise<{ code: string }>;
 }
 
-export default function TicketPassPage({ params }: TicketProps) {
-  const { code } = use(params);
-  const [copied, setCopied] = useState(false);
+interface TicketDetails {
+  code: string;
+  hash: string;
+  status: "valid" | "used" | "void";
+  usedAt?: string | null;
+  phoneMasked?: string;
+  mpesaReceipt?: string;
+  tierName: string;
+  priceKes: number;
+  event?: {
+    id: string;
+    slug: string;
+    title: string;
+    venue: string;
+    dateLabel: string;
+    gateInstructions?: string | null;
+  } | null;
+}
 
-  const cleanCode = code ? decodeURIComponent(code).toUpperCase() : "TKT-PULSE";
+function TicketPassContent({ code }: { code: string }) {
+  const cleanCode = code ? decodeURIComponent(code).toUpperCase() : "TKT-PASS";
+  const searchParams = useSearchParams();
+  const accessToken = searchParams.get("t") || "";
+
+  const [ticket, setTicket] = useState<TicketDetails | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFoundErr, setNotFoundErr] = useState(false);
+  const [requiresTokenErr, setRequiresTokenErr] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [copied, setCopied] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  // Transfer Pass modal state
+  const [showTransfer, setShowTransfer] = useState(false);
+  const [fromPhone, setFromPhone] = useState("");
+  const [toPhone, setToPhone] = useState("");
+  const [transferring, setTransferring] = useState(false);
+  const [transferMsg, setTransferMsg] = useState("");
+  const [transferredNewCode, setTransferredNewCode] = useState("");
+  const [transferredNewToken, setTransferredNewToken] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const url = accessToken
+      ? `/api/tickets/${encodeURIComponent(cleanCode)}?t=${encodeURIComponent(accessToken)}`
+      : `/api/tickets/${encodeURIComponent(cleanCode)}`;
+
+    fetch(url)
+      .then(async (res) => {
+        if (res.status === 403) {
+          const data = await res.json().catch(() => ({}));
+          if (data?.requiresToken && active) {
+            setRequiresTokenErr(true);
+          }
+          throw new Error("Token required");
+        }
+        if (!res.ok) throw new Error("Not found");
+        return res.json();
+      })
+      .then(async (data) => {
+        if (!active || !data?.ticket) return;
+        setTicket(data.ticket);
+        const qrPayload = JSON.stringify({
+          code: data.ticket.code,
+          hash: data.ticket.hash,
+        });
+        const qrUrl = await QRCode.toDataURL(qrPayload, {
+          width: 320,
+          margin: 2,
+          color: { dark: "#000000", light: "#ffffff" },
+        });
+        if (active) setQrDataUrl(qrUrl);
+      })
+      .catch(() => {
+        if (active) setNotFoundErr(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [cleanCode, accessToken]);
+
+  const baseUrl =
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "https://ticketprom.co.ke";
+  const sharePath = accessToken
+    ? `/tickets/${cleanCode}?t=${encodeURIComponent(accessToken)}`
+    : `/tickets/${cleanCode}`;
   const shareText = encodeURIComponent(
-    `Here is my Pulse Events KE ticket pass (${cleanCode})! Check it out: https://pulseevents.co.ke/tickets/${cleanCode}`
+    `My TicketProm pass (${cleanCode}): ${baseUrl}${sharePath}`
   );
+
+  const handleDownloadPdf = async () => {
+    if (!ticket) return;
+    setDownloadingPdf(true);
+    try {
+      await downloadTicketPdf([
+        {
+          code: ticket.code,
+          hash: ticket.hash,
+          eventTitle: ticket.event?.title || "TicketProm Event",
+          venue: ticket.event?.venue || "Kenya",
+          dateLabel: ticket.event?.dateLabel || "Upcoming",
+          tierName: ticket.tierName,
+          priceLabel: ticket.priceKes > 0 ? formatKES(ticket.priceKes) : "Complimentary",
+          receiptNumber: ticket.mpesaReceipt || "VERIFIED",
+          phoneMasked: ticket.phoneMasked,
+          gateInstructions: ticket.event?.gateInstructions,
+        },
+      ]);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   const handleCopy = () => {
     try {
@@ -24,173 +140,329 @@ export default function TicketPassPage({ params }: TicketProps) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // ignore clipboard error
+      // ignore
+    }
+  };
+
+  const handleTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTransferring(true);
+    setTransferMsg("");
+    try {
+      const res = await fetch(
+        `/api/tickets/${encodeURIComponent(cleanCode)}/transfer`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fromPhone, toPhone }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Transfer failed.");
+      }
+      setTransferredNewCode(data.newCode);
+      setTransferredNewToken(data.newAccessToken || "");
+      setTransferMsg(data.message);
+      setTicket((prev) => (prev ? { ...prev, status: "void" } : prev));
+    } catch (err) {
+      setTransferMsg(err instanceof Error ? err.message : "Transfer failed.");
+    } finally {
+      setTransferring(false);
     }
   };
 
   return (
     <>
       <Navbar />
-      <main className="pt-24 sm:pt-28 pb-20 min-h-screen px-4 sm:px-6 flex flex-col items-center justify-center">
+      <main className="pt-24 sm:pt-28 pb-20 min-h-screen px-4 sm:px-6 flex flex-col items-center justify-center bg-[var(--bg)] text-[var(--ink)]">
         <div className="w-full max-w-md mx-auto">
-          {/* Top navigation */}
-          <div className="flex items-center justify-between mb-4">
-            <Link
-              href="/"
-              className="text-xs text-[var(--mute)] hover:text-[var(--ink)] transition-colors inline-flex items-center gap-1"
-            >
-              ← Back to Pulse Events
-            </Link>
-            <span className="text-xs text-[var(--a)] font-semibold flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              Live Gate Pass
+          <div className="flex items-center justify-between mb-4 no-print">
+            <BackButton fallbackHref="/my-tickets" label="Back" />
+            <span className="text-xs text-[var(--b)] font-semibold">
+              Verified Digital Pass
             </span>
           </div>
 
-          {/* Ticket Card Container */}
-          <div className="bg-[#0c1a12] border border-[var(--line)] rounded-3xl overflow-hidden shadow-2xl relative">
-            {/* Ticket Header */}
-            <div className="p-6 bg-gradient-to-br from-[rgba(16,42,28,0.9)] to-[#09150e] border-b border-[var(--line)]">
-              <div className="flex justify-between items-start mb-3">
-                <span className="chip !text-[11px] !min-h-0 !py-1 !px-3 font-semibold uppercase tracking-wider text-[var(--a)] border-[var(--line)]">
-                  PULSE EVENTS KE
-                </span>
-                <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
-                  ✓ VALID PASS
-                </span>
-              </div>
-
-              <h1 className="text-2xl font-black leading-tight mb-2" style={{ fontFamily: "Syne" }}>
-                PULSE Nairobi Festival
+          {loading ? (
+            <div className="panel p-10 text-center text-sm text-[var(--mute)]">
+              Loading your ticket pass…
+            </div>
+          ) : requiresTokenErr ? (
+            <div className="panel p-8 text-center space-y-4">
+              <h1 className="text-xl font-bold" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                Pass Verification Required
               </h1>
               <p className="text-xs text-[var(--mute)]">
-                Dec 26–28, 2026 • Uhuru Gardens, Nairobi
+                For your security, ticket pass <b className="font-mono">{cleanCode}</b> requires your secure pass link or M-Pesa receipt confirmation.
               </p>
+              <Link href="/my-tickets" className="btn-primary text-xs">
+                Recover Pass in My Tickets →
+              </Link>
             </div>
-
-            {/* Ticket Cutout Circles */}
-            <div className="relative h-6 bg-[#0c1a12] flex items-center justify-between px-[-12px]">
-              <div className="w-6 h-6 rounded-full bg-[var(--bg)] border-r border-[var(--line)] -ml-3"></div>
-              <div className="w-full border-t border-dashed border-[var(--line)] mx-2"></div>
-              <div className="w-6 h-6 rounded-full bg-[var(--bg)] border-l border-[var(--line)] -mr-3"></div>
-            </div>
-
-            {/* Ticket Body & QR Section */}
-            <div className="p-6 pt-2 space-y-6">
-              {/* Attendee & Tier Details */}
-              <div className="grid grid-cols-2 gap-4 text-xs">
-                <div>
-                  <span className="text-[var(--mute)] uppercase tracking-wider block text-[10px] mb-1">
-                    Pass Type
-                  </span>
-                  <b className="text-sm text-[var(--ink)]">VIP Front Row</b>
-                </div>
-                <div>
-                  <span className="text-[var(--mute)] uppercase tracking-wider block text-[10px] mb-1">
-                    Gate Entry
-                  </span>
-                  <b className="text-sm text-[var(--ink)]">Gate A (VIP & Media)</b>
-                </div>
-                <div>
-                  <span className="text-[var(--mute)] uppercase tracking-wider block text-[10px] mb-1">
-                    Payment Method
-                  </span>
-                  <b className="text-sm text-emerald-400 font-mono">M-Pesa Verified</b>
-                </div>
-                <div>
-                  <span className="text-[var(--mute)] uppercase tracking-wider block text-[10px] mb-1">
-                    Cryptographic Seal
-                  </span>
-                  <b className="text-sm text-[var(--mute)] font-mono">HMAC-SHA256</b>
-                </div>
-              </div>
-
-              {/* QR Code Presentation */}
-              <div className="bg-white p-5 rounded-2xl flex flex-col items-center justify-center border-4 border-[var(--card)] shadow-inner">
-                {/* Simulated high-contrast SVG QR Code Matrix */}
-                <svg
-                  viewBox="0 0 160 160"
-                  className="w-44 h-44 text-black"
-                  fill="currentColor"
-                  shapeRendering="crispEdges"
-                >
-                  <rect width="160" height="160" fill="#ffffff" />
-                  {/* Top-Left Position Detection Pattern */}
-                  <rect x="10" y="10" width="40" height="40" fill="#000000" />
-                  <rect x="16" y="16" width="28" height="28" fill="#ffffff" />
-                  <rect x="22" y="22" width="16" height="16" fill="#000000" />
-                  {/* Top-Right Position Detection Pattern */}
-                  <rect x="110" y="10" width="40" height="40" fill="#000000" />
-                  <rect x="116" y="16" width="28" height="28" fill="#ffffff" />
-                  <rect x="122" y="22" width="16" height="16" fill="#000000" />
-                  {/* Bottom-Left Position Detection Pattern */}
-                  <rect x="10" y="110" width="40" height="40" fill="#000000" />
-                  <rect x="16" y="116" width="28" height="28" fill="#ffffff" />
-                  <rect x="22" y="122" width="16" height="16" fill="#000000" />
-                  {/* Encoded Data Matrix Dots */}
-                  <rect x="60" y="18" width="8" height="8" fill="#000000" />
-                  <rect x="76" y="18" width="12" height="8" fill="#000000" />
-                  <rect x="64" y="32" width="10" height="10" fill="#000000" />
-                  <rect x="84" y="32" width="14" height="6" fill="#000000" />
-                  <rect x="20" y="60" width="16" height="8" fill="#000000" />
-                  <rect x="44" y="60" width="8" height="8" fill="#000000" />
-                  <rect x="60" y="60" width="40" height="8" fill="#000000" />
-                  <rect x="110" y="60" width="14" height="8" fill="#000000" />
-                  <rect x="132" y="60" width="18" height="8" fill="#000000" />
-                  <rect x="64" y="76" width="12" height="12" fill="#000000" />
-                  <rect x="84" y="76" width="10" height="14" fill="#000000" />
-                  <rect x="102" y="76" width="14" height="8" fill="#000000" />
-                  <rect x="24" y="96" width="20" height="6" fill="#000000" />
-                  <rect x="60" y="96" width="16" height="12" fill="#000000" />
-                  <rect x="88" y="96" width="18" height="8" fill="#000000" />
-                  <rect x="114" y="96" width="10" height="12" fill="#000000" />
-                  <rect x="132" y="96" width="18" height="6" fill="#000000" />
-                  <rect x="60" y="120" width="18" height="8" fill="#000000" />
-                  <rect x="86" y="120" width="12" height="12" fill="#000000" />
-                  <rect x="108" y="120" width="20" height="8" fill="#000000" />
-                  <rect x="68" y="138" width="16" height="12" fill="#000000" />
-                  <rect x="94" y="138" width="22" height="10" fill="#000000" />
-                  <rect x="126" y="138" width="14" height="12" fill="#000000" />
-                </svg>
-
-                {/* Ticket ID Display */}
-                <div className="mt-3 text-center">
-                  <span className="text-[10px] text-gray-500 uppercase tracking-widest block font-medium">
-                    Ticket Code
-                  </span>
-                  <span className="font-mono font-black text-xl text-black tracking-wider">
-                    {cleanCode}
-                  </span>
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex flex-col sm:flex-row gap-2 pt-2">
-                <button
-                  onClick={handleCopy}
-                  className="btn text-xs flex-1 text-center justify-center"
-                >
-                  {copied ? "✓ Copied Code!" : "📋 Copy Ticket Code"}
-                </button>
-                <a
-                  href={`https://wa.me/?text=${shareText}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn ghost text-xs flex-1 text-center justify-center"
-                >
-                  💬 Share on WhatsApp
-                </a>
-              </div>
-
-              {/* Gate Instructions */}
-              <p className="text-[11px] text-[var(--mute)] text-center leading-relaxed">
-                Present this digital pass or SMS receipt at the entry gate. The code will be scanned for single-admission entry.
+          ) : notFoundErr || !ticket ? (
+            <div className="panel p-8 text-center space-y-4">
+              <h1 className="text-xl font-bold" style={{ fontFamily: "Syne" }}>
+                Ticket Not Found
+              </h1>
+              <p className="text-xs text-[var(--mute)]">
+                No valid pass was found for code <b className="font-mono">{cleanCode}</b>.
               </p>
+              <Link href="/events" className="btn-primary text-xs">
+                Browse Events
+              </Link>
             </div>
-          </div>
+          ) : (
+            <div className="card overflow-hidden shadow-md relative">
+              <div className="kenya-ribbon" />
+              <div className="p-6 kenya-flag-cover text-white border-b border-[var(--line)]">
+                <div className="flex justify-between items-start mb-3">
+                  <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-white/10 border border-white/20 text-white">
+                    TICKETPROM
+                  </span>
+                  <span
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                      ticket.status === "valid"
+                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                        : ticket.status === "used"
+                        ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                        : "bg-red-500/20 text-red-300 border border-red-500/40"
+                    }`}
+                  >
+                    {ticket.status === "valid"
+                      ? "VALID PASS"
+                      : ticket.status === "used"
+                      ? "USED / ADMITTED"
+                      : "VOID / TRANSFERRED"}
+                  </span>
+                </div>
+
+                <h1 className="text-2xl font-extrabold leading-tight mb-2 text-white" style={{ fontFamily: "Syne" }}>
+                  {ticket.event?.title || "TicketProm Event"}
+                </h1>
+                <p className="text-xs text-white/75 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#e11d38]" />
+                  <span>
+                    {ticket.event?.dateLabel || "Upcoming"} •{" "}
+                    {ticket.event?.venue || "Kenya"}
+                  </span>
+                </p>
+              </div>
+
+              <div className="p-6 space-y-6 bg-[var(--card)]">
+                <div className="grid grid-cols-2 gap-4 text-xs">
+                  <div>
+                    <span className="text-[var(--mute)] uppercase tracking-wider block text-[10px] mb-1">
+                      Pass Tier
+                    </span>
+                    <b className="text-sm text-[var(--ink)]">{ticket.tierName}</b>
+                  </div>
+                  <div>
+                    <span className="text-[var(--mute)] uppercase tracking-wider block text-[10px] mb-1">
+                      Amount
+                    </span>
+                    <b className="text-sm text-[var(--ink)]">
+                      {ticket.priceKes > 0 ? formatKES(ticket.priceKes) : "Complimentary"}
+                    </b>
+                  </div>
+                  <div>
+                    <span className="text-[var(--mute)] uppercase tracking-wider block text-[10px] mb-1">
+                      M-Pesa Receipt
+                    </span>
+                    <b className="text-sm text-[var(--b)] font-mono">
+                      {ticket.mpesaReceipt || "VERIFIED"}
+                    </b>
+                  </div>
+                  <div>
+                    <span className="text-[var(--mute)] uppercase tracking-wider block text-[10px] mb-1">
+                      Phone
+                    </span>
+                    <b className="text-sm text-[var(--mute)] font-mono">
+                      {ticket.phoneMasked || "Verified"}
+                    </b>
+                  </div>
+                </div>
+
+                {/* Scannable QR Code */}
+                <div className="bg-white p-5 rounded-2xl flex flex-col items-center justify-center border border-[#e4e7e5]">
+                  {qrDataUrl ? (
+                    <Image
+                      src={qrDataUrl}
+                      alt={`QR Code for ticket ${ticket.code}`}
+                      width={192}
+                      height={192}
+                      unoptimized
+                      className="w-48 h-48"
+                    />
+                  ) : (
+                    <div className="w-48 h-48 flex items-center justify-center text-xs text-gray-500">
+                      Generating QR…
+                    </div>
+                  )}
+
+                  <div className="mt-3 text-center">
+                    <span className="text-[10px] text-gray-500 uppercase tracking-widest block font-medium">
+                      Ticket Code
+                    </span>
+                    <span className="font-mono font-black text-xl text-black tracking-wider">
+                      {ticket.code}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="grid grid-cols-2 gap-2 no-print">
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    disabled={downloadingPdf}
+                    className="btn-primary text-xs justify-center"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {downloadingPdf ? "Building PDF…" : "Download PDF"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="btn-secondary text-xs justify-center"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Print Pass
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="btn-secondary text-xs justify-center"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copied ? "Copied" : "Copy Code"}
+                  </button>
+                  <a
+                    href={`https://wa.me/?text=${shareText}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-secondary text-xs justify-center"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    WhatsApp
+                  </a>
+                  {ticket.event?.id && (
+                    <a
+                      href={`/api/events/${ticket.event.slug || ticket.event.id}/ics`}
+                      className="btn-secondary text-xs justify-center col-span-2"
+                    >
+                      <Calendar className="w-3.5 h-3.5" />
+                      Save Date to Calendar
+                    </a>
+                  )}
+                </div>
+
+                {ticket.status === "valid" && (
+                  <button
+                    type="button"
+                    onClick={() => setShowTransfer(true)}
+                    className="btn-primary w-full text-xs justify-center no-print"
+                  >
+                    <ArrowRightLeft className="w-3.5 h-3.5" />
+                    Transfer Pass to a Friend
+                  </button>
+                )}
+
+                <p className="text-[11px] text-[var(--mute)] text-center leading-relaxed">
+                  {ticket.event?.gateInstructions ||
+                    "Present this pass at the gate for entry."}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </main>
       <Footer />
+
+      {showTransfer && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+          <div className="panel p-6 max-w-md w-full space-y-4">
+            <h3 className="text-lg font-extrabold" style={{ fontFamily: "Syne" }}>
+              Transfer Ticket Pass
+            </h3>
+            <p className="text-xs text-[var(--mute)]">
+              Transferring voids <b className="font-mono">{cleanCode}</b> and issues a new QR pass to the recipient’s Kenyan phone number.
+            </p>
+            <form onSubmit={handleTransfer} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
+                  Your Current Phone Number
+                </label>
+                <input
+                  type="tel"
+                  required
+                  placeholder="0712 345 678"
+                  value={fromPhone}
+                  onChange={(e) => setFromPhone(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
+                  Recipient Phone Number
+                </label>
+                <input
+                  type="tel"
+                  required
+                  placeholder="0722 000 111"
+                  value={toPhone}
+                  onChange={(e) => setToPhone(e.target.value)}
+                />
+              </div>
+              {transferMsg && (
+                <p className="text-xs font-medium text-[var(--b)]">{transferMsg}</p>
+              )}
+              {transferredNewCode && (
+                <Link
+                  href={`/tickets/${transferredNewCode}${transferredNewToken ? `?t=${encodeURIComponent(transferredNewToken)}` : ""}`}
+                  className="btn-gradient w-full justify-center text-xs"
+                >
+                  Open Recipient Pass ({transferredNewCode})
+                </Link>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTransfer(false)}
+                  className="btn-secondary text-xs"
+                >
+                  Close
+                </button>
+                {!transferredNewCode && (
+                  <button
+                    type="submit"
+                    disabled={transferring}
+                    className="btn-primary text-xs"
+                  >
+                    {transferring ? "Transferring…" : "Confirm Transfer"}
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </>
+  );
+}
+
+export default function TicketPassPage({ params }: TicketProps) {
+  const { code } = use(params);
+  return (
+    <Suspense
+      fallback={
+        <main className="pt-28 pb-20 min-h-screen px-4 flex items-center justify-center bg-[var(--bg)] text-[var(--ink)]">
+          <div className="panel p-10 text-center text-sm text-[var(--mute)]">
+            Loading your ticket pass…
+          </div>
+        </main>
+      }
+    >
+      <TicketPassContent code={code} />
+    </Suspense>
   );
 }

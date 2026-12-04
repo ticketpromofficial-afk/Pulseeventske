@@ -1,30 +1,104 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import EventCard from "./EventCard";
-import { SEED_EVENTS, CATEGORIES } from "./data";
+import {
+  EVENT_CATEGORIES,
+  FALLBACK_SEED_EVENTS,
+  KENYAN_COUNTIES,
+  matchesDateWindow,
+  type DateWindow,
+  type PublicEvent,
+} from "@/lib/events-data";
+
+const CATEGORIES = ["All", ...Object.keys(EVENT_CATEGORIES)];
+const DATE_WINDOWS: { id: DateWindow; label: string }[] = [
+  { id: "all", label: "Any Date" },
+  { id: "today", label: "Today" },
+  { id: "weekend", label: "This Weekend" },
+  { id: "month", label: "This Month" },
+];
 
 export default function EventsSection() {
-  const [active, setActive] = useState("All");
+  const [activeCat, setActiveCat] = useState("All");
+  const [county, setCounty] = useState<string>("All Counties");
+  const [dateWindow, setDateWindow] = useState<DateWindow>("all");
+  const [search, setSearch] = useState("");
+  const [events, setEvents] = useState<PublicEvent[]>(FALLBACK_SEED_EVENTS);
+  const [loading, setLoading] = useState(true);
 
-  const filtered =
-    active === "All"
-      ? SEED_EVENTS
-      : SEED_EVENTS.filter((e) => e.category === active);
+  useEffect(() => {
+    fetch("/api/events")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.success && Array.isArray(data.events)) {
+          setEvents(data.events);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return events
+      .filter((e) => {
+        const matchCat =
+          activeCat === "All" || e.cat.toLowerCase() === activeCat.toLowerCase();
+        const matchCounty =
+          county === "All Counties" ||
+          (e.county || "").toLowerCase().includes(county.toLowerCase()) ||
+          e.venue.toLowerCase().includes(county.toLowerCase());
+        const matchDate = matchesDateWindow(e.startsAt, dateWindow);
+        const matchSearch =
+          !q ||
+          e.title.toLowerCase().includes(q) ||
+          e.venue.toLowerCase().includes(q) ||
+          e.desc.toLowerCase().includes(q);
+        return matchCat && matchCounty && matchDate && matchSearch;
+      })
+      .sort((a, b) => b.promo - a.promo);
+  }, [events, activeCat, county, dateWindow, search]);
 
   return (
     <section id="events" className="section">
       <h2
         className="text-3xl md:text-4xl font-extrabold text-center mb-2"
-        style={{ fontFamily: "Syne" }}
+        style={{ fontFamily: "'JetBrains Mono', monospace" }}
       >
-        What is on
+        What’s popping across Kenya
       </h2>
-      <p className="text-center text-[var(--mute)] mb-8 max-w-lg mx-auto text-sm sm:text-base">
-        Browse upcoming events across Kenya — concerts, festivals, tech conferences, and beach raves.
+      <p className="text-center text-[var(--mute)] mb-6 max-w-lg mx-auto text-sm sm:text-base">
+        Find gigs, tech summits, comedy nights, and coastal raves — pick your county and lock in your spot via M-Pesa.
       </p>
 
-      {/* Category filter chips */}
+      {/* Search + County + Date Filters */}
+      <div className="max-w-3xl mx-auto mb-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <input
+          type="search"
+          placeholder="Search artists, venues, or towns…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <select value={county} onChange={(e) => setCounty(e.target.value)}>
+          {KENYAN_COUNTIES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <select
+          value={dateWindow}
+          onChange={(e) => setDateWindow(e.target.value as DateWindow)}
+        >
+          {DATE_WINDOWS.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
       <div
         className="flex flex-wrap justify-center gap-2 sm:gap-3 mb-8 sm:mb-10 px-2"
         role="group"
@@ -33,25 +107,30 @@ export default function EventsSection() {
         {CATEGORIES.map((cat) => (
           <button
             key={cat}
-            className={`chip ${active === cat ? "active" : ""}`}
-            onClick={() => setActive(cat)}
-            aria-pressed={active === cat}
+            className={`chip ${activeCat === cat ? "on" : ""}`}
+            onClick={() => setActiveCat(cat)}
+            aria-pressed={activeCat === cat}
           >
             {cat}
           </button>
         ))}
       </div>
 
-      {/* Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6">
-        {filtered.map((ev) => (
-          <EventCard key={ev.id} event={ev} />
-        ))}
-      </div>
+      {loading ? (
+        <div className="panel p-8 text-center text-sm text-[var(--mute)]">
+          Loading live events…
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6">
+          {filtered.map((ev) => (
+            <EventCard key={ev.id} event={ev} />
+          ))}
+        </div>
+      )}
 
-      {filtered.length === 0 && (
+      {!loading && filtered.length === 0 && (
         <div className="card p-8 text-center text-[var(--mute)] mt-10 max-w-md mx-auto">
-          No events found in this category yet. Be the first to post one!
+          Nothing under this vibe right now — try another county, date, or category.
         </div>
       )}
     </section>

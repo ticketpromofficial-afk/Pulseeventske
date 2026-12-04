@@ -1,92 +1,108 @@
-import Link from "next/link";
+"use client";
 
-export default function Footer() {
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { DEFAULT_CMS, type SiteCmsData } from "@/lib/cms";
+import BrandLogo from "./BrandLogo";
+
+export default function Footer({ initialCms }: { initialCms?: SiteCmsData }) {
+  const [cms, setCms] = useState<SiteCmsData>(initialCms || DEFAULT_CMS);
+
+  useEffect(() => {
+    if (initialCms) return;
+    fetch("/api/cms")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.cms) setCms(d.cms);
+      })
+      .catch(() => {});
+  }, [initialCms]);
+
   return (
-    <footer className="border-t border-[var(--line)] bg-[var(--card)]">
+    <footer className="relative z-10 border-t border-[var(--line)] bg-[var(--surface)]/95 backdrop-blur-md no-print">
+      <div className="kenya-ribbon" />
       <div className="max-w-[1200px] mx-auto px-6 py-12 grid grid-cols-1 md:grid-cols-3 gap-10">
-        {/* Col 1 — Brand */}
         <div>
-          <h3
-            className="text-lg font-extrabold mb-3"
-            style={{ fontFamily: "Syne" }}
-          >
-            <span className="bg-gradient-to-r from-[var(--a)] to-[var(--b)] bg-clip-text text-transparent">
-              Pulse
-            </span>{" "}
-            Events KE
-          </h3>
+          <div className="mb-3">
+            <BrandLogo size={30} />
+          </div>
           <p className="text-sm text-[var(--mute)] leading-relaxed">
-            Kenya&apos;s freshest event platform — discover, buy tickets, and
-            promote unforgettable experiences.
+            {cms.footer.tagline}
           </p>
         </div>
 
-        {/* Col 2 — Links */}
         <div>
-          <h4 className="text-sm font-semibold text-[var(--ink)] mb-3 uppercase tracking-wider">
-            Explore &amp; Organize
+          <h4 className="text-xs font-semibold text-[var(--ink)] mb-3 uppercase tracking-wider">
+            Discover &amp; Host
           </h4>
           <ul className="space-y-2 list-none p-0 text-sm">
             <li>
-              <Link
-                href="/#events"
-                className="text-[var(--mute)] hover:text-[var(--a)] transition-colors no-underline"
-              >
-                Explore Events
+              <Link href="/events" className="text-[var(--mute)] hover:text-[var(--ink)] no-underline">
+                Browse Events
               </Link>
             </li>
             <li>
-              <Link
-                href="/#post"
-                className="text-[var(--mute)] hover:text-[var(--a)] transition-colors no-underline"
-              >
-                Post an Event
+              <Link href="/my-tickets" className="text-[var(--mute)] hover:text-[var(--ink)] no-underline">
+                Find My Tickets
               </Link>
             </li>
             <li>
-              <Link
-                href="/dashboard"
-                className="text-[var(--mute)] hover:text-[var(--a)] transition-colors no-underline"
-              >
-                Organizer Dashboard
+              <Link href="/login?tab=register" className="text-[var(--mute)] hover:text-[var(--ink)] no-underline">
+                Create Organizer Account
               </Link>
             </li>
             <li>
-              <Link
-                href="/scanner"
-                className="text-[var(--mute)] hover:text-[var(--a)] transition-colors no-underline"
-              >
-                Gate Scanner Terminal
+              <Link href="/dashboard?action=create" className="text-[var(--mute)] hover:text-[var(--ink)] no-underline">
+                List Your Event
+              </Link>
+            </li>
+            <li>
+              <Link href="/#sponsors" className="text-[var(--mute)] hover:text-[var(--ink)] no-underline">
+                Get Sponsors
+              </Link>
+            </li>
+            <li>
+              <Link href="/dashboard" className="text-[var(--mute)] hover:text-[var(--ink)] no-underline">
+                Organizer Hub
+              </Link>
+            </li>
+            <li>
+              <Link href="/about" className="text-[var(--mute)] hover:text-[var(--ink)] no-underline">
+                About TicketProm
               </Link>
             </li>
           </ul>
         </div>
 
-        {/* Col 3 — Contact */}
         <div>
-          <h4 className="text-sm font-semibold text-[var(--ink)] mb-3 uppercase tracking-wider">
-            Get in Touch
+          <h4 className="text-xs font-semibold text-[var(--ink)] mb-3 uppercase tracking-wider">
+            Contact
           </h4>
           <p className="text-sm text-[var(--mute)] leading-relaxed">
-            hello@pulseevents.ke
+            {cms.about.contactEmail}
             <br />
-            Nairobi, Kenya
+            {cms.about.contactPhone}
+            <br />
+            {cms.about.location}
           </p>
-          <div className="flex gap-4 mt-4">
-            {["X", "IG", "TK"].map((s) => (
-              <span
-                key={s}
-                className="w-8 h-8 rounded-full border border-[var(--line)] flex items-center justify-center text-xs text-[var(--mute)] hover:border-[var(--a)] hover:text-[var(--a)] transition-colors cursor-pointer"
+          <div className="flex gap-3 mt-4">
+            {cms.footer.socials.map((s) => (
+              <a
+                key={s.label}
+                href={s.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-8 h-8 rounded-full border border-[var(--line)] bg-[var(--bg)] flex items-center justify-center text-xs font-semibold text-[var(--mute)] hover:border-[var(--ink)] hover:text-[var(--ink)] transition-colors no-underline"
               >
-                {s}
-              </span>
+                {s.label}
+              </a>
             ))}
           </div>
         </div>
       </div>
 
-      <div className="border-t border-[var(--line)] text-center py-6 text-xs text-[var(--mute)]">
-        © {new Date().getFullYear()} Pulse Events KE. All rights reserved.
+      <div className="border-t border-[var(--line)] text-center py-5 text-xs text-[var(--mute)]">
+        {cms.footer.copyright}
       </div>
     </footer>
   );

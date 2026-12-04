@@ -26,20 +26,19 @@ Built with **Next.js 15 (App Router)**, **React 19**, **Three.js**, **Tailwind C
 ### 3. Offline-First PWA Gate Scanner (`/scanner`)
 - **PWA Ready**: Installable to mobile home screen with offline service worker (`public/sw.js`).
 - **Offline Ticket Cache**: IndexedDB local storage pre-caches valid ticket hashes for gate scanning in low-connectivity venues (e.g. Carnivore Grounds, Uhuru Gardens, Diani Beach).
-- **Camera QR Scanner**: High-speed QR scanning via native `BarcodeDetector` API and `getUserMedia`.
+- **Camera QR Scanner**: Cross-browser camera QR scanning powered by `@zxing/browser` (`BrowserQRCodeReader`), with manual code fallback and multi-day scan tracking.
 - **Audio-Haptic Feedback**: Web Audio API synthesized tones (rising sine chime for valid entry, square beeps for already used, sawtooth buzz for invalid) with device vibration.
-- **Automatic Queue Sync**: Scans performed offline are queued and synced automatically when network connectivity is restored.
+- **Conflict-Aware Queue Sync**: Scans performed offline sync to `/api/tickets/offline-sync` with duplicate/already-used conflict detection (`offline_conflict`).
 
 ### 4. Organizer Analytics Dashboard (`/dashboard`)
-- **Revenue Metrics**: Real-time gross ticket volume in Kenyan Shillings (KES).
-- **Capacity Funnel**: Tier progress bars tracking sold vs reserved vs remaining capacity.
-- **Live Attendee Ledger**: Filterable guest register with instant check-in status toggles.
-- **One-Click CSV Export**: Download complete attendee lists for gate manifests or sponsor reporting.
+- **Multi-Tab Workspace**: Overview & Attendee Register, Events & Universal Multi-Tier Editor (with poster upload & format/stream controls), Self-Service Promos & Affiliates, Gate Staff & Live Scans Monitor, and Payout Balances & Sponsorships.
+- **Net & Gross Revenue Metrics**: Real-time gross ticket volume and net organizer payouts from verified M-Pesa settlements in KES.
+- **One-Click CSV Export**: Download complete attendee manifests for gate ops or sponsor reporting.
 
-### 5. Ticket Pass & Gate Security (`/tickets/[code]`)
-- **Cryptographic Tamper-Proofing**: Tickets verified via HMAC-SHA256 signature generated with server-side secret key.
-- **SVG QR Matrix**: Scannable gate access code displaying event details, venue, tier, and M-Pesa receipt reference.
-- **One-Click Sharing**: Instant WhatsApp and SMS pass link sharing.
+### 5. Guest Order Hub, Digital Passes & PDFs (`/orders/[id]`, `/tickets/[code]`)
+- **Guest Checkout & Order Recovery**: No mandatory account signup; recover tickets via Email + Order ID or M-Pesa Phone + Receipt on `/my-tickets`.
+- **Cryptographic Tamper-Proofing**: Tickets verified via HMAC-SHA256 signature and per-pass/order retrieval tokens (`?t=`).
+- **PDF & Email Delivery**: Instant client-side PDF ticket download (`jsPDF` + QR matrix) and HTML email receipts via Resend or Nodemailer SMTP.
 
 ### 6. Automated Order Expiry Cron
 - **Vercel Cron Integration** (`vercel.json`): Runs `/api/orders/expire` every minute.
@@ -51,14 +50,14 @@ Built with **Next.js 15 (App Router)**, **React 19**, **Three.js**, **Tailwind C
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Framework** | [Next.js 15.5](https://nextjs.org/) (App Router, SSG & Dynamic SSR) |
-| **UI Library** | [React 19](https://react.dev/), [Tailwind CSS 3.4](https://tailwindcss.com/) |
-| **3D & Graphics** | [Three.js r182](https://threejs.org/), WebGL, HTML5 Canvas 2D |
-| **Database & Auth** | [Supabase](https://supabase.com/) (PostgreSQL 15, Row-Level Security, RPC Functions) |
-| **Payment Gateway**| [Safaricom Daraja API](https://developer.safaricom.co.ke/) (Lipa Na M-Pesa Online STK Push) |
-| **Messaging** | [Africa's Talking](https://africastalking.com/) (SMS), WhatsApp Click-to-Chat API |
-| **PWA & Offline** | Web Service Worker, IndexedDB, Web Audio API, BarcodeDetector API |
-| **Deployment** | [Vercel](https://vercel.com/) (Edge Serverless + Vercel Cron) |
+| **Framework** | [Next.js 15.1](https://nextjs.org/) (App Router, SSG & Dynamic SSR) |
+| **UI Library** | [React 19](https://react.dev/), [Tailwind CSS v4](https://tailwindcss.com/) |
+| **3D & Graphics** | [Three.js](https://threejs.org/), WebGL, HTML5 Canvas 2D |
+| **Database & Auth** | [Supabase](https://supabase.com/) (PostgreSQL 15, Row-Level Security, Atomic RPC Functions) |
+| **Payment Gateway**| [Safaricom Daraja API](https://developer.safaricom.co.ke/) (Lipa Na M-Pesa Online STK Push & Reconcile) |
+| **Messaging & PDF**| [Africa's Talking](https://africastalking.com/) (SMS), Resend / Nodemailer SMTP, `jsPDF` |
+| **PWA & Scanner** | Service Worker, IndexedDB, `@zxing/browser`, Web Audio API |
+| **Deployment** | Docker Compose + Caddy (VPS) or Vercel |
 
 ---
 
@@ -67,7 +66,7 @@ Built with **Next.js 15 (App Router)**, **React 19**, **Three.js**, **Tailwind C
 ### 1. Clone & Install
 ```bash
 git clone https://github.com/kayldanie-cmyk/Pulseeventske.git
-cd pulse-events-ke
+cd ticket-promo
 npm install
 ```
 
@@ -78,10 +77,10 @@ cp .env.example .env.local
 ```
 
 ### 3. Run Supabase Database Migrations
-Run the SQL migration script located at `supabase/migrations/002_production_schema.sql` in your Supabase SQL Editor:
-- Creates `profiles`, `events`, `ticket_tiers`, `orders`, `tickets`, and `payment_events` tables.
-- Installs atomic stored procedures: `reserve_tickets`, `confirm_reservation`, `release_reservation`, `expire_stale_orders`.
-- Enforces Row-Level Security (RLS) policies.
+Run the SQL migration scripts in `supabase/migrations/` in numeric order (`002_production_schema.sql` through `011_marketing_and_analytics.sql`) in your Supabase SQL Editor:
+- Creates tables (`profiles`, `events`, `ticket_tiers`, `orders`, `order_items`, `tickets`, `payment_events`, `event_staff`, `ticket_scans`, `notification_logs`, `promo_codes`, `affiliate_links`, `sponsorship_requests`, `audit_logs`, `site_settings`).
+- Installs atomic RPCs (`reserve_tickets`, `reserve_order_items`, `confirm_reservation`, `refund_order`, `expire_stale_orders`, `check_in_ticket`, `get_platform_kpis`).
+- Enforces Row-Level Security (RLS) policies and privilege-escalation triggers.
 
 ### 4. Start Development Server
 ```bash
@@ -98,14 +97,16 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `/` | Homepage with 3D neon tunnel, curated events, live ticket modal, and M-Pesa checkout |
 | `/events` | Filterable event catalog with category pills, date search, and price sorting |
 | `/events/[id]` | Event detail pages with Schema.org JSON-LD structured data and OpenGraph tags |
-| `/dashboard` | Organizer dashboard with KES revenue charts, tier velocity, and attendee manifests |
-| `/scanner` | Gate control PWA scanner with offline verification, camera QR reader, and audio feedback |
-| `/tickets/[code]` | Digital ticket pass with SVG QR matrix, HMAC authenticity badge, and WhatsApp sharing |
+| `/dashboard` | Organizer hub with revenue KPIs, multi-tier editor, promos/affiliates, gate staff & payouts |
+| `/scanner` | Gate control PWA scanner with `@zxing/browser` QR camera reader, offline sync, and audio feedback |
+| `/orders/[id]` | Token-authenticated Guest Order Hub with multi-pass PDF downloads and private online stream access |
+| `/tickets/[code]` | Token-protected digital ticket pass with SVG QR matrix, PDF export, and HMAC verification |
+| `/my-tickets` | Guest order & pass recovery using Email + Order ID or M-Pesa Phone + Receipt |
 | `/about` | Platform mission, organizer partnership information, and contact details |
-| `/api/checkout` | Initiates M-Pesa STK push and handles atomic ticket reservation |
-| `/api/mpesa/callback` | Safaricom Daraja webhook receiver for payment confirmation |
-| `/api/tickets/verify` | Gate scanner verification endpoint with HMAC signature validation |
-| `/api/orders/expire` | Cron endpoint for releasing stale orders and uncompleted reservations |
+| `/api/checkout` | Initiates M-Pesa STK push (or instant free 0 KES passes) and handles atomic multi-tier reservation |
+| `/api/mpesa/callback` | Safaricom Daraja webhook receiver for idempotent payment confirmation & late-callback protection |
+| `/api/tickets/verify` | Event-scoped gate scanner verification endpoint with atomic `check_in_ticket` RPC |
+| `/api/orders/expire` | Cron endpoint reconciling pending Daraja orders, releasing stale stock, and sending abandoned recovery nudges |
 
 ---
 

@@ -1,12 +1,14 @@
-/**
- * Pulse Events KE Notification Engine
- * Handles Africa's Talking SMS delivery and WhatsApp message dispatch.
- * Includes graceful simulation mode for development and testing.
- */
+import { Resend } from "resend";
+import nodemailer from "nodemailer";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import { buildTicketPassPath } from "@/lib/tickets";
 
-const AT_API_KEY = process.env.AFRICASTALKING_API_KEY || process.env.AT_API_KEY || "";
-const AT_USERNAME = process.env.AFRICASTALKING_USERNAME || process.env.AT_USERNAME || "sandbox";
-const AT_SENDER_ID = process.env.AFRICASTALKING_SENDER_ID || process.env.AT_SENDER_ID || "PULSE";
+const AT_API_KEY =
+  process.env.AFRICASTALKING_API_KEY || process.env.AT_API_KEY || "";
+const AT_USERNAME =
+  process.env.AFRICASTALKING_USERNAME || process.env.AT_USERNAME || "sandbox";
+const AT_SENDER_ID =
+  process.env.AFRICASTALKING_SENDER_ID || process.env.AT_SENDER_ID || "TICKETPROM";
 
 export interface TicketNotificationPayload {
   phone: string;
@@ -17,27 +19,116 @@ export interface TicketNotificationPayload {
   passUrl?: string;
 }
 
+export interface OrderEmailPayload {
+  orderId: string;
+  toEmail: string;
+  buyerName?: string | null;
+  eventTitle: string;
+  venue: string;
+  dateLabel: string;
+  receiptNumber: string;
+  amountKes: number;
+  orderUrl: string;
+  streamUrl?: string | null;
+  tickets: Array<{
+    code: string;
+    tierName: string;
+    passUrl: string;
+    seatLabel?: string | null;
+  }>;
+}
+
 export interface NotificationResult {
   success: boolean;
-  channel: "sms" | "whatsapp";
+  channel: "sms" | "email" | "whatsapp";
   recipient: string;
   messageId?: string;
   simulated?: boolean;
   error?: string;
 }
 
+function escapeHtml(text: string): string {
+  return String(text || "").replace(/[&<>"']/g, (c) => {
+    const map: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return map[c] || c;
+  });
+}
+
+export function buildOrderEmailHtml(payload: OrderEmailPayload): string {
+  const safeTitle = escapeHtml(payload.eventTitle);
+  const safeVenue = escapeHtml(payload.venue);
+  const safeDate = escapeHtml(payload.dateLabel);
+  const safeReceipt = escapeHtml(payload.receiptNumber);
+  const safeBuyer = escapeHtml(payload.buyerName || "Guest");
+  const safeOrderUrl = escapeHtml(payload.orderUrl);
+
+  const ticketRowsHtml = payload.tickets
+    .map(
+      (t) => `
+      <tr>
+        <td style="padding:10px 12px;border-bottom:1px solid #e4e7e5;font-family:monospace;font-weight:700;color:#0b0d0c">${escapeHtml(t.code)}</td>
+        <td style="padding:10px 12px;border-bottom:1px solid #e4e7e5;color:#525856">${escapeHtml(t.tierName)}${t.seatLabel ? ` (${escapeHtml(t.seatLabel)})` : ""}</td>
+        <td style="padding:10px 12px;border-bottom:1px solid #e4e7e5;text-align:right">
+          <a href="${escapeHtml(t.passUrl)}" style="display:inline-block;padding:6px 12px;background:#0b0d0c;color:#ffffff;text-decoration:none;border-radius:999px;font-size:12px;font-weight:600">Open QR Pass</a>
+        </td>
+      </tr>`
+    )
+    .join("");
+
+  const streamBlock = payload.streamUrl
+    ? `<div style="margin:16px 0;padding:14px;border-radius:12px;background:#f0fdf4;border:1px solid #16a34a">
+         <strong style="color:#006b3f">Online Event Link:</strong>
+         <div style="margin-top:6px"><a href="${escapeHtml(payload.streamUrl)}" style="color:#0b0d0c;font-weight:600">${escapeHtml(payload.streamUrl)}</a></div>
+       </div>`
+    : "";
+
+  return `
+    <div style="font-family:'DM Sans',Arial,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e4e7e5;border-radius:16px;overflow:hidden;color:#0b0d0c">
+      <div style="height:4px;background:linear-gradient(90deg,#0b0d0c 0% 25%,#c8102e 25% 60%,#006b3f 60% 100%)"></div>
+      <div style="padding:24px">
+        <p style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#006b3f;margin:0 0 8px">TicketProm • Confirmed Pass</p>
+        <h1 style="font-size:22px;margin:0 0 8px">${safeTitle}</h1>
+        <p style="font-size:14px;color:#525856;margin:0 0 18px">Hi ${safeBuyer}, your booking is confirmed for <strong>${safeDate}</strong> at <strong>${safeVenue}</strong>.</p>
+        <p style="font-size:13px;color:#525856;margin:0 0 16px">Receipt: <strong style="font-family:monospace;color:#0b0d0c">${safeReceipt}</strong> • Order ID: <span style="font-family:monospace">${escapeHtml(payload.orderId)}</span></p>
+        ${streamBlock}
+        <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:13px">
+          <thead>
+            <tr style="background:#f7f8f7;text-align:left">
+              <th style="padding:8px 12px;border-bottom:1px solid #e4e7e5">Ticket Code</th>
+              <th style="padding:8px 12px;border-bottom:1px solid #e4e7e5">Tier</th>
+              <th style="padding:8px 12px;border-bottom:1px solid #e4e7e5;text-align:right">Pass</th>
+            </tr>
+          </thead>
+          <tbody>${ticketRowsHtml}</tbody>
+        </table>
+        <div style="margin-top:20px;text-align:center">
+          <a href="${safeOrderUrl}" style="display:inline-block;padding:12px 22px;background:#006b3f;color:#ffffff;text-decoration:none;border-radius:999px;font-weight:700;font-size:14px">Open Order Hub &amp; Download PDFs</a>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 /**
- * Sends an instant ticket confirmation SMS via Africa's Talking API
+ * Sends an instant ticket confirmation SMS via Africa's Talking API.
  */
 export async function sendTicketSMS(
   payload: TicketNotificationPayload
 ): Promise<NotificationResult> {
-  const baseUrl =
-    process.env.NEXT_PUBLIC_BASE_URL || "https://pulseevents.co.ke";
-  const passUrl = payload.passUrl || `${baseUrl}/tickets/${payload.ticketCode}`;
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_BASE_URL || "https://ticketprom.co.ke"
+  ).replace(/\/$/, "");
+  const passUrl =
+    payload.passUrl || `${baseUrl}${buildTicketPassPath(payload.ticketCode)}`;
 
   const message =
-    `PULSE EVENTS KE: You're in! 🎟️\n` +
+    `TICKETPROM: You're in! 🎟️\n` +
     `Event: ${payload.eventTitle}\n` +
     `Tier: ${payload.tierName}\n` +
     `Ticket Code: ${payload.ticketCode}\n` +
@@ -45,7 +136,6 @@ export async function sendTicketSMS(
     `Pass: ${passUrl}\n` +
     `Present this code at the gate for check-in.`;
 
-  // If live Africa's Talking credentials exist, send real SMS
   if (AT_API_KEY && AT_USERNAME && AT_USERNAME !== "sandbox") {
     try {
       const endpoint = "https://api.africastalking.com/version1/messaging";
@@ -67,8 +157,7 @@ export async function sendTicketSMS(
       });
 
       const data = await res.json();
-      const recipientData =
-        data?.SMSMessageData?.Recipients?.[0];
+      const recipientData = data?.SMSMessageData?.Recipients?.[0];
 
       if (recipientData && recipientData.status === "Success") {
         return {
@@ -78,14 +167,13 @@ export async function sendTicketSMS(
           messageId: recipientData.messageId,
           simulated: false,
         };
-      } else {
-        return {
-          success: false,
-          channel: "sms",
-          recipient: payload.phone,
-          error: recipientData?.status || "SMS dispatch failed",
-        };
       }
+      return {
+        success: false,
+        channel: "sms",
+        recipient: payload.phone,
+        error: recipientData?.status || "SMS dispatch failed",
+      };
     } catch (err) {
       console.error("Africa's Talking SMS dispatch failed:", err);
       return {
@@ -97,7 +185,6 @@ export async function sendTicketSMS(
     }
   }
 
-  // Fallback / Development Simulation
   console.log(`[SMS SIMULATION to ${payload.phone}]:\n${message}`);
   return {
     success: true,
@@ -109,17 +196,191 @@ export async function sendTicketSMS(
 }
 
 /**
- * Generates WhatsApp click-to-chat URL or dispatches via WhatsApp Cloud API
+ * Sends a confirmation email via Resend (preferred) or Nodemailer SMTP fallback.
+ */
+export async function sendOrderConfirmationEmail(
+  payload: OrderEmailPayload
+): Promise<NotificationResult> {
+  const subject = `Your Tickets for ${payload.eventTitle} (${payload.receiptNumber})`;
+  const html = buildOrderEmailHtml(payload);
+  const fromEmail =
+    process.env.EMAIL_FROM || "TicketProm <tickets@ticketprom.co.ke>";
+
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  if (resendKey) {
+    try {
+      const resend = new Resend(resendKey);
+      const { data, error } = await resend.emails.send({
+        from: fromEmail,
+        to: payload.toEmail,
+        subject,
+        html,
+      });
+      if (error) {
+        return {
+          success: false,
+          channel: "email",
+          recipient: payload.toEmail,
+          error: error.message,
+        };
+      }
+      return {
+        success: true,
+        channel: "email",
+        recipient: payload.toEmail,
+        messageId: data?.id,
+        simulated: false,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        channel: "email",
+        recipient: payload.toEmail,
+        error: err instanceof Error ? err.message : "Resend error",
+      };
+    }
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  if (smtpHost && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: Number(process.env.SMTP_PORT || 587),
+        secure: process.env.SMTP_SECURE === "true",
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS,
+        },
+      });
+      const info = await transporter.sendMail({
+        from: fromEmail,
+        to: payload.toEmail,
+        subject,
+        html,
+      });
+      return {
+        success: true,
+        channel: "email",
+        recipient: payload.toEmail,
+        messageId: info.messageId,
+        simulated: false,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        channel: "email",
+        recipient: payload.toEmail,
+        error: err instanceof Error ? err.message : "SMTP dispatch error",
+      };
+    }
+  }
+
+  console.log(`[EMAIL SIMULATION to ${payload.toEmail}] Subject: ${subject}`);
+  return {
+    success: true,
+    channel: "email",
+    recipient: payload.toEmail,
+    messageId: `SIM-EMAIL-${Date.now()}`,
+    simulated: true,
+  };
+}
+
+/**
+ * Persists a notification dispatch attempt to `notification_logs` for auditing and automatic retry.
+ */
+export async function recordNotificationLog(entry: {
+  orderId: string;
+  channel: "sms" | "email";
+  recipient: string;
+  subject?: string;
+  payload: Record<string, unknown>;
+  result: NotificationResult;
+}): Promise<void> {
+  if (!supabaseAdmin) return;
+  try {
+    await supabaseAdmin.from("notification_logs").insert({
+      order_id: entry.orderId,
+      channel: entry.channel,
+      recipient: entry.recipient,
+      subject: entry.subject || null,
+      payload: entry.payload,
+      status: entry.result.success ? "sent" : "failed",
+      attempts: 1,
+      last_error: entry.result.error || null,
+      provider_message_id: entry.result.messageId || null,
+      next_retry_at: entry.result.success
+        ? null
+        : new Date(Date.now() + 2 * 60_000).toISOString(),
+    });
+  } catch {
+    // Non-blocking if migration 010 not applied yet
+  }
+}
+
+/**
+ * Retries failed SMS and Email deliveries up to 3 attempts.
+ */
+export async function retryFailedNotifications(): Promise<number> {
+  if (!supabaseAdmin) return 0;
+  let retried = 0;
+
+  try {
+    const { data: failedRows } = await supabaseAdmin
+      .from("notification_logs")
+      .select("*")
+      .eq("status", "failed")
+      .lt("attempts", 3)
+      .lte("next_retry_at", new Date().toISOString())
+      .limit(20);
+
+    for (const row of failedRows || []) {
+      const p = (row.payload || {}) as Record<string, unknown>;
+      let res: NotificationResult;
+      if (row.channel === "email") {
+        res = await sendOrderConfirmationEmail(p as unknown as OrderEmailPayload);
+      } else {
+        res = await sendTicketSMS(p as unknown as TicketNotificationPayload);
+      }
+
+      const nextAttempt = Number(row.attempts || 1) + 1;
+      await supabaseAdmin
+        .from("notification_logs")
+        .update({
+          status: res.success ? "sent" : "failed",
+          attempts: nextAttempt,
+          last_error: res.error || null,
+          provider_message_id: res.messageId || row.provider_message_id,
+          next_retry_at: res.success
+            ? null
+            : new Date(Date.now() + nextAttempt * 5 * 60_000).toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", row.id);
+
+      if (res.success) retried += 1;
+    }
+  } catch {
+    // ignore if table absent
+  }
+
+  return retried;
+}
+
+/**
+ * Generates WhatsApp click-to-chat URL.
  */
 export function getWhatsAppTicketLink(
   payload: TicketNotificationPayload
 ): string {
-  const baseUrl =
-    process.env.NEXT_PUBLIC_BASE_URL || "https://pulseevents.co.ke";
-  const passUrl = payload.passUrl || `${baseUrl}/tickets/${payload.ticketCode}`;
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_BASE_URL || "https://ticketprom.co.ke"
+  ).replace(/\/$/, "");
+  const passUrl =
+    payload.passUrl || `${baseUrl}${buildTicketPassPath(payload.ticketCode)}`;
 
   const text =
-    `🎟️ *Pulse Events KE Ticket Pass*\n\n` +
+    `🎟️ *TicketProm Digital Pass*\n\n` +
     `*Event:* ${payload.eventTitle}\n` +
     `*Pass:* ${payload.tierName}\n` +
     `*Code:* \`${payload.ticketCode}\`\n` +

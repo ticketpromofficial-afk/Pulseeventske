@@ -1,0 +1,150 @@
+import { NextRequest, NextResponse } from "next/server";
+import { querySTKPush, orderStore } from "@/lib/mpesa";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import { createOrderAccessToken, createTicketAccessToken } from "@/lib/tickets";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { logAudit } from "@/lib/auth";
+import { issueTicketsForPaidOrder } from "@/lib/order-settlement";
+
+export async function POST(req: NextRequest) {
+  const ip = getClientIp(req);
+  const rl = checkRateLimit(`stk_query:${ip}`, 20, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Too many verification checks. Wait ${rl.retryAfterSeconds}s.` },
+      { status: 429 }
+    );
+  }
+
+  try {
+    const { checkoutRequestId } = await req.json();
+    if (!checkoutRequestId) {
+      return NextResponse.json(
+        { error: "checkoutRequestId is required" },
+        { status: 400 }
+      );
+    }
+
+    // 1. Check if already settled in Supabase
+    if (supabaseAdmin) {
+      const { data: existing } = await supabaseAdmin
+        .from("orders")
+        .select("id, status, amount_kes, mpesa_receipt, event_id, tier_id, quantity, phone, promo_code, affiliate_code")
+        .eq("checkout_request_id", checkoutRequestId)
+        .maybeSingle();
+
+      if (existing?.status === "paid") {
+        const { data: tks } = await supabaseAdmin
+          .from("tickets")
+          .select("code")
+          .eq("order_id", existing.id);
+        return NextResponse.json({
+          success: true,
+          status: "paid",
+          orderId: existing.id,
+          orderUrl: `/orders/${existing.id}?token=${encodeURIComponent(createOrderAccessToken(existing.id))}`,
+          mpesaReceipt: existing.mpesa_receipt,
+          tickets: (tks || []).map((t) => ({
+            code: t.code,
+            accessToken: createTicketAccessToken(t.code),
+          })),
+        });
+      }
+
+      // 2. Query Safaricom Daraja STK Push Query API
+      const qRes = await querySTKPush(checkoutRequestId);
+      if (qRes.status === "paid" && existing) {
+        const fallbackReceipt = `MPQ${Date.now().toString().slice(-7)}`;
+        const { data: confirmRes } = await supabaseAdmin.rpc(
+          "confirm_reservation",
+          {
+            p_checkout_request_id: checkoutRequestId,
+            p_receipt_number: fallbackReceipt,
+            p_paid_amount: existing.amount_kes,
+          }
+        );
+
+        let tickets: { code: string; accessToken: string }[] = [];
+        if (confirmRes?.overbooked) {
+          return NextResponse.json(
+            {
+              success: false,
+              status: "failed",
+              message: "Order expired before payment cleared and seats sold out. Contact support for refund.",
+            },
+            { status: 409 }
+          );
+        }
+
+        if (confirmRes?.success && !confirmRes.already_paid) {
+          if (
+            confirmRes.order_type !== "promotion" &&
+            confirmRes.order_type !== "sponsorship"
+          ) {
+            tickets = await issueTicketsForPaidOrder({
+              orderId: existing.id,
+              receiptNumber: fallbackReceipt,
+              paidAmountKes: existing.amount_kes,
+            });
+          }
+
+          await logAudit({
+            actorEmail: existing.phone,
+            action: "order.verified_via_stkquery",
+            entityType: "order",
+            entityId: existing.id,
+            metadata: { checkoutRequestId, fallbackReceipt },
+            req,
+          });
+        } else {
+          const { data: tks } = await supabaseAdmin
+            .from("tickets")
+            .select("code")
+            .eq("order_id", existing.id);
+          tickets = (tks || []).map((t) => ({
+            code: t.code,
+            accessToken: createTicketAccessToken(t.code),
+          }));
+        }
+
+        return NextResponse.json({
+          success: true,
+          status: "paid",
+          orderId: existing.id,
+          orderUrl: `/orders/${existing.id}?token=${encodeURIComponent(createOrderAccessToken(existing.id))}`,
+          mpesaReceipt: fallbackReceipt,
+          tickets,
+        });
+      }
+
+      if (qRes.status === "failed" && existing) {
+        await supabaseAdmin.rpc("release_reservation", {
+          p_checkout_request_id: checkoutRequestId,
+        });
+      }
+
+      return NextResponse.json({
+        success: true,
+        status: qRes.status,
+        message: qRes.ResultDesc,
+      });
+    }
+
+    // Memory fallback
+    const mem = orderStore.get(checkoutRequestId);
+    return NextResponse.json({
+      success: true,
+      status: mem?.status || "pending",
+      mpesaReceipt: mem?.mpesaReceipt,
+      tickets: (mem?.tickets || []).map((t) => ({
+        code: t.code,
+        accessToken: createTicketAccessToken(t.code),
+      })),
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Verification failed" },
+      { status: 500 }
+    );
+  }
+}

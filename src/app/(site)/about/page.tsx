@@ -1,59 +1,74 @@
+import type { Metadata } from "next";
 import Navbar from "@/components/ui/Navbar";
 import Footer from "@/components/ui/Footer";
+import BackButton from "@/components/ui/BackButton";
+import { getSiteCms } from "@/lib/cms";
 
-export default function AboutPage() {
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "About TicketProm",
+  description:
+    "Kenya's event ticketing, M-Pesa checkout, and brand sponsorship platform built for organizers and fans.",
+  alternates: {
+    canonical: "/about",
+  },
+};
+
+export default async function AboutPage() {
+  const cms = await getSiteCms();
+
   return (
     <>
       <Navbar />
-      <main className="pt-20">
+      <main className="pt-24 bg-[var(--bg)] text-[var(--ink)]">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-2">
+          <BackButton fallbackHref="/" label="Back to home" />
+        </div>
         <section className="section">
           <h1
             className="text-3xl md:text-5xl font-extrabold text-center mb-6"
-            style={{ fontFamily: "Syne" }}
+            style={{ fontFamily: "'JetBrains Mono', monospace" }}
           >
-            About{" "}
-            <span className="bg-gradient-to-r from-[var(--a)] to-[var(--b)] bg-clip-text text-transparent">
-              Pulse Events KE
-            </span>
+            {cms.about.heading}
           </h1>
           <div className="max-w-2xl mx-auto space-y-6 text-[var(--mute)] leading-relaxed">
-            <p>
-              Pulse Events KE is Kenya&apos;s freshest event discovery and ticketing
-              platform. We connect event-goers with the best experiences across
-              the country — from Nairobi&apos;s vibrant music scene to the coast&apos;s
-              sunset raves and everything in between.
-            </p>
-            <p>
-              Built with love in Nairobi, we make it easy to discover events, buy
-              tickets securely via M-Pesa, and promote your events to thousands
-              of engaged Kenyans.
-            </p>
+            <p>{cms.about.subtitle}</p>
+
             <h2
               className="text-2xl font-bold text-[var(--ink)] pt-4"
-              style={{ fontFamily: "Syne" }}
+              style={{ fontFamily: "'JetBrains Mono', monospace" }}
             >
-              Our Mission
+              {cms.about.missionHeading}
             </h2>
-            <p>
-              To become East Africa&apos;s go-to platform for event discovery,
-              ticketing, and marketing — empowering creators and connecting
-              communities through unforgettable experiences.
-            </p>
+            <p>{cms.about.missionBody}</p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+              {cms.about.steps.map((s) => (
+                <div key={s.title} className="panel !p-4">
+                  <b className="block text-[var(--ink)] text-sm mb-1">{s.title}</b>
+                  <span className="text-xs text-[var(--mute)]">{s.body}</span>
+                </div>
+              ))}
+            </div>
+
             <h2
               className="text-2xl font-bold text-[var(--ink)] pt-4"
-              style={{ fontFamily: "Syne" }}
+              style={{ fontFamily: "'JetBrains Mono', monospace" }}
             >
               Contact Us
             </h2>
             <p>
-              📧 hello@pulseevents.ke
+              📧 {cms.about.contactEmail}
               <br />
-              📍 Nairobi, Kenya
+              📞 {cms.about.contactPhone}
+              <br />
+              📍 {cms.about.location}
             </p>
           </div>
         </section>
       </main>
-      <Footer />
+      <Footer initialCms={cms} />
     </>
   );
 }

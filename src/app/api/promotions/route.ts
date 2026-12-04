@@ -1,20 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getSiteCms } from "@/lib/cms";
+import { requireRole, logAudit } from "@/lib/auth";
 
-const PROMO_TIERS: Record<string, { name: string; price: number; level: number }> = {
-  boost: { name: "Boost", price: 2000, level: 1 },
-  spotlight: { name: "Spotlight", price: 5000, level: 2 },
-  takeover: { name: "Takeover", price: 15000, level: 3 },
-};
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return NextResponse.json({ packages: Object.entries(PROMO_TIERS).map(([id, t]) => ({ id, ...t })) });
+  const cms = await getSiteCms();
+  return NextResponse.json({
+    success: true,
+    packages: cms.promo_packages.filter((p) => p.active),
+  });
 }
 
+/**
+ * Admin-only manual promotion grant/override.
+ * Public organizers use POST /api/promotions/checkout (verified via M-Pesa callback).
+ */
 export async function POST(req: NextRequest) {
+  const guard = await requireRole(["admin"]);
+  if (guard.errorResponse) return guard.errorResponse;
+
   try {
     const body = await req.json();
-    const { packageId, eventId, receipt } = body;
+    const { packageId, eventId, receipt, durationDays } = body;
 
     if (!packageId || !eventId) {
       return NextResponse.json(
@@ -23,59 +32,65 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const cms = await getSiteCms();
     const pkgKey = String(packageId).toLowerCase();
-    const pkg = PROMO_TIERS[pkgKey];
+    const pkg = cms.promo_packages.find((p) => p.id === pkgKey);
     if (!pkg) {
-      return NextResponse.json({ error: "Invalid package. Choose boost, spotlight, or takeover." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Invalid package. Choose boost, spotlight, or takeover." },
+        { status: 400 }
+      );
     }
 
-    // 1. Update Supabase if available
+    const days = Number(durationDays) || pkg.duration_days || 7;
+    const endsAt = new Date(Date.now() + days * 86400000).toISOString();
+
     if (supabaseAdmin) {
       const { error: updateErr } = await supabaseAdmin
         .from("events")
         .update({
           promo_level: pkg.level,
-          promo_until: new Date(Date.now() + 7 * 86400000).toISOString(),
+          promo_until: endsAt,
         })
         .eq("id", eventId);
 
       if (updateErr) {
-        console.warn("Supabase promo update warning:", updateErr);
+        return NextResponse.json(
+          { error: updateErr.message },
+          { status: 500 }
+        );
       }
 
-      try {
-        await supabaseAdmin
-          .from("promotions")
-          .insert({
-            event_id: eventId,
-            package: pkgKey,
-            amount_kes: pkg.price,
-            paid: true,
-            mpesa_receipt: receipt || `SIM-PROMO-${Date.now()}`,
-            starts_at: new Date().toISOString(),
-            ends_at: new Date(Date.now() + 7 * 86400000).toISOString(),
-          });
-      } catch (e) {
-        console.warn("Supabase promotion audit log error:", e);
-      }
+      await supabaseAdmin.from("promotions").insert({
+        event_id: eventId,
+        package: pkgKey,
+        amount_kes: pkg.price_kes,
+        paid: true,
+        status: "active",
+        mpesa_receipt: receipt || `ADMIN-GRANT-${Date.now()}`,
+        starts_at: new Date().toISOString(),
+        ends_at: endsAt,
+      });
     }
 
-    // 2. Also update global in-memory events if present
-    if (globalThis.__pulseMemoryEvents) {
-      const ev = globalThis.__pulseMemoryEvents.find((e) => e.id === eventId);
-      if (ev) {
-        ev.promo = Math.max(ev.promo, pkg.level);
-      }
-    }
+    await logAudit({
+      actorId: guard.auth.user.id,
+      actorEmail: guard.auth.user.email,
+      action: "promotion.admin_granted",
+      entityType: "event",
+      entityId: String(eventId),
+      metadata: { package: pkgKey, days, level: pkg.level },
+      req,
+    });
 
     return NextResponse.json({
       success: true,
-      message: `Event successfully upgraded to ${pkg.name}!`,
+      message: `Event upgraded to ${pkg.name} for ${days} days.`,
       promoLevel: pkg.level,
-      amount: pkg.price,
+      endsAt,
     });
   } catch (error) {
-    console.error("Promotion error:", error);
+    console.error("Admin promotion error:", error);
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 }

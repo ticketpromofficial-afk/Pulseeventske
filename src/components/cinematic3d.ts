@@ -2,16 +2,16 @@
 
 import * as THREE from "three";
 
-/* ─────────────────────────────────────────────────────────────────────────────
- * Cinematic 3D Event Backgrounds — Three.js WebGL
+/* ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+ * Cinematic 3D Event Backgrounds ΓÇö Three.js WebGL
  *
  * Three ultra-realistic scroll-reactive scenes that replace the 2D canvas BG:
- *   • FESTIVAL (Music / Sports / Comedy)  — volumetric laser beams, instanced crowd, stage haze
- *   • CONFERENCE (Conference / Other)      — holographic data nodes, orbital rings, grid floor
- *   • BEACH (Nightlife / Food & Culture)   — 3D ocean waves, setting sun, palm trees, lanterns
+ *   ΓÇó FESTIVAL (Music / Sports / Comedy)  ΓÇö volumetric laser beams, instanced crowd, stage haze
+ *   ΓÇó CONFERENCE (Conference / Other)      ΓÇö holographic data nodes, orbital rings, grid floor
+ *   ΓÇó BEACH (Nightlife / Food & Culture)   ΓÇö 3D ocean waves, setting sun, palm trees, lanterns
  *
- * All respond to scroll position (0→1) with camera dollies, atmosphere shifts, and depth.
- * ───────────────────────────────────────────────────────────────────────────── */
+ * All respond to scroll position (0ΓåÆ1) with camera dollies, atmosphere shifts, and depth.
+ * ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ */
 
 export interface Cinematic3DAPI {
   on(e: { cat: string }): void;
@@ -19,6 +19,7 @@ export interface Cinematic3DAPI {
   isOpen(): boolean;
   lite(): boolean;
   isLite(): boolean;
+  destroy(): void;
 }
 
 const NOOP: Cinematic3DAPI = {
@@ -27,6 +28,7 @@ const NOOP: Cinematic3DAPI = {
   isOpen: () => false,
   lite: () => false,
   isLite: () => false,
+  destroy() {},
 };
 
 const SCN_MAP: Record<string, string> = {
@@ -52,11 +54,12 @@ export function createCinematic3D(
     R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
     R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     R.toneMapping = THREE.ACESFilmicToneMapping;
-    R.toneMappingExposure = 0.85;
+    R.toneMappingExposure = dvEl ? 0.85 : 1.05;
   } catch {
     return NOOP;
   }
 
+  const ac = new AbortController();
   const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 600);
   let open = false;
   let running = false;
@@ -67,7 +70,6 @@ export function createCinematic3D(
   let frameId = 0;
   const rm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  /* ═══════ Resize ═══════ */
   function resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -75,50 +77,61 @@ export function createCinematic3D(
     cam.aspect = w / h;
     cam.updateProjectionMatrix();
   }
-  window.addEventListener("resize", resize);
+  window.addEventListener("resize", resize, { signal: ac.signal });
   resize();
 
-  /* ═══════ Scroll tracking on #dv ═══════ */
-  dvEl?.addEventListener(
-    "scroll",
-    function (this: HTMLElement) {
-      sp = this.scrollTop / Math.max(1, this.scrollHeight - this.clientHeight);
-    },
-    { passive: true }
-  );
+  if (dvEl) {
+    dvEl.addEventListener(
+      "scroll",
+      function (this: HTMLElement) {
+        sp = this.scrollTop / Math.max(1, this.scrollHeight - this.clientHeight);
+      },
+      { passive: true, signal: ac.signal }
+    );
+  } else {
+    const onWinScroll = () => {
+      const h = document.documentElement.scrollHeight - window.innerHeight;
+      sp = h > 0 ? Math.min(1, window.scrollY / h) : 0;
+    };
+    window.addEventListener("scroll", onWinScroll, {
+      passive: true,
+      signal: ac.signal,
+    });
+    onWinScroll();
+  }
 
   const rn = (n: number) => Math.random() * n;
 
-  /* ══════════════════════════════════════════════════════════════════════════
-   * SCENE 1 — FESTIVAL  (Music / Sports / Comedy)
+  /* ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ
+   * SCENE 1 ΓÇö FESTIVAL  (Music / Sports / Comedy)
    * Volumetric light beams, instanced crowd, stage haze, pulsing ring
-   * ══════════════════════════════════════════════════════════════════════════ */
+   * ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ */
   const festScene = new THREE.Scene();
-  festScene.fog = new THREE.FogExp2(0x030108, 0.013);
-  festScene.background = new THREE.Color(0x030108);
-  festScene.add(new THREE.AmbientLight(0x1a0820, 0.3));
+  festScene.fog = new THREE.FogExp2(0x060706, 0.013);
+  festScene.background = new THREE.Color(0x060706);
+  festScene.add(new THREE.AmbientLight(0x160c0c, 0.35));
 
   // Stage platform
   const stage = new THREE.Mesh(
     new THREE.BoxGeometry(44, 0.8, 14),
-    new THREE.MeshStandardMaterial({ color: 0x0a0510, metalness: 0.9, roughness: 0.3 })
+    new THREE.MeshStandardMaterial({ color: 0x0b0d0c, metalness: 0.9, roughness: 0.3 })
   );
   stage.position.set(0, -5, -28);
   festScene.add(stage);
 
-  // Stage edge glow
+  // Stage edge glow (Maasai Red)
   const edgeGlow = new THREE.Mesh(
     new THREE.BoxGeometry(45, 0.15, 14.2),
-    new THREE.MeshBasicMaterial({ color: 0xff2080, transparent: true, opacity: 0.7 })
+    new THREE.MeshBasicMaterial({ color: 0xc8102e, transparent: true, opacity: 0.78 })
   );
   edgeGlow.position.set(0, -4.55, -28);
   festScene.add(edgeGlow);
 
-  // Pulsing stage ring
+  // Pulsing stage ring (Harambee Green)
   const ringMat = new THREE.MeshBasicMaterial({
-    color: 0xff2080,
+    color: 0x006b3f,
     transparent: true,
-    opacity: 0.8,
+    opacity: 0.85,
     blending: THREE.AdditiveBlending,
   });
   const stageRing = new THREE.Mesh(new THREE.TorusGeometry(9, 0.06, 8, 64), ringMat);
@@ -126,14 +139,15 @@ export function createCinematic3D(
   stageRing.rotation.x = -Math.PI / 2;
   festScene.add(stageRing);
 
-  // Volumetric light beam cones
+  // Volumetric light beam cones (Kenyan Flag: Maasai Red, Shield Ivory, Harambee Green)
+  const KE_BEAM_COLORS = [0xc8102e, 0xf8f6f0, 0x006b3f];
   const BEAM_N = 14;
   const beams: THREE.Mesh[] = [];
   for (let i = 0; i < BEAM_N; i++) {
     const mat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setHSL(i / BEAM_N, 1, 0.5),
+      color: KE_BEAM_COLORS[i % KE_BEAM_COLORS.length],
       transparent: true,
-      opacity: 0.055,
+      opacity: 0.06,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
@@ -193,14 +207,14 @@ export function createCinematic3D(
     cam.position.set(Math.sin(t * 0.05) * 2.5, 2 + scroll * 24, 20 + scroll * 28);
     cam.lookAt(0, -2 + scroll * 6, -28);
 
-    // Sweep beams
+    // Sweep beams (Kenyan Flag)
     for (let i = 0; i < BEAM_N; i++) {
       const b = beams[i];
       b.rotation.x = Math.sin(t * 0.7 + i * 0.9) * 0.45;
       b.rotation.z = Math.PI + Math.sin(t * 0.4 + i * 1.3) * 0.15;
       const m = b.material as THREE.MeshBasicMaterial;
-      m.color.setHSL(((i / BEAM_N + t * 0.03) % 1 + 1) % 1, 1, 0.55);
-      m.opacity = 0.04 + scroll * 0.05 + Math.sin(t * 2 + i) * 0.015;
+      m.color.setHex(KE_BEAM_COLORS[i % KE_BEAM_COLORS.length]);
+      m.opacity = 0.045 + scroll * 0.05 + Math.sin(t * 2 + i) * 0.015;
     }
 
     // Haze drift
@@ -234,21 +248,22 @@ export function createCinematic3D(
     (festScene.fog as THREE.FogExp2).density = 0.011 + scroll * 0.009;
   }
 
-  /* ══════════════════════════════════════════════════════════════════════════
-   * SCENE 2 — CONFERENCE  (Conference / Other)
+  /* ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ
+   * SCENE 2 ΓÇö CONFERENCE  (Conference / Other)
    * Holographic data nodes, dynamic connection lines, orbital rings, grid
-   * ══════════════════════════════════════════════════════════════════════════ */
+   * ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ */
   const confScene = new THREE.Scene();
-  confScene.fog = new THREE.FogExp2(0x020610, 0.007);
-  confScene.background = new THREE.Color(0x020610);
-  confScene.add(new THREE.AmbientLight(0x0a1830, 0.4));
+  confScene.fog = new THREE.FogExp2(0x050806, 0.007);
+  confScene.background = new THREE.Color(0x050806);
+  confScene.add(new THREE.AmbientLight(0x0c1a10, 0.45));
 
-  const spotlight = new THREE.SpotLight(0x00ccff, 3, 100, Math.PI / 4, 0.5, 1);
+  const spotlight = new THREE.SpotLight(0x16a34a, 3, 100, Math.PI / 4, 0.5, 1);
   spotlight.position.set(0, 30, 0);
   confScene.add(spotlight);
 
-  // Floating data nodes
+  // Floating data nodes (Harambee Green, Shield White, Maasai Red)
   const NODE_N = 48;
+  const KE_NODE_COLORS = [0x16a34a, 0xf8f6f0, 0xc8102e];
   interface DNode {
     mesh: THREE.Mesh;
     pos: THREE.Vector3;
@@ -258,11 +273,11 @@ export function createCinematic3D(
   const nodes: DNode[] = [];
   for (let i = 0; i < NODE_N; i++) {
     const r = 0.2 + rn(0.5);
-    const hue = 0.5 + rn(0.15);
+    const nodeHex = KE_NODE_COLORS[i % KE_NODE_COLORS.length];
     const mesh = new THREE.Mesh(
       new THREE.IcosahedronGeometry(r, 1),
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color().setHSL(hue, 0.9, 0.6),
+        color: nodeHex,
         transparent: true,
         opacity: 0.85,
         blending: THREE.AdditiveBlending,
@@ -277,7 +292,7 @@ export function createCinematic3D(
       new THREE.Mesh(
         new THREE.SphereGeometry(r * 2.8, 8, 8),
         new THREE.MeshBasicMaterial({
-          color: new THREE.Color().setHSL(hue, 0.8, 0.5),
+          color: nodeHex,
           transparent: true,
           opacity: 0.07,
           blending: THREE.AdditiveBlending,
@@ -300,21 +315,21 @@ export function createCinematic3D(
   const lineGeo = new THREE.BufferGeometry();
   lineGeo.setAttribute("position", new THREE.BufferAttribute(linePos, 3));
   const lineMat = new THREE.LineBasicMaterial({
-    color: 0x00ddff,
+    color: 0x16a34a,
     transparent: true,
-    opacity: 0.15,
+    opacity: 0.16,
     blending: THREE.AdditiveBlending,
   });
   confScene.add(new THREE.LineSegments(lineGeo, lineMat));
 
   // Grid floor
-  const grid = new THREE.GridHelper(80, 60, 0x0a2040, 0x061530);
+  const grid = new THREE.GridHelper(80, 60, 0x14331d, 0x0a1a0f);
   grid.position.y = -15;
   confScene.add(grid);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(80, 80),
     new THREE.MeshStandardMaterial({
-      color: 0x020610,
+      color: 0x050806,
       metalness: 0.95,
       roughness: 0.15,
       transparent: true,
@@ -329,9 +344,9 @@ export function createCinematic3D(
   const orbital1 = new THREE.Mesh(
     new THREE.TorusGeometry(18, 0.05, 8, 128),
     new THREE.MeshBasicMaterial({
-      color: 0x00ccff,
+      color: 0x16a34a,
       transparent: true,
-      opacity: 0.4,
+      opacity: 0.42,
       blending: THREE.AdditiveBlending,
     })
   );
@@ -341,9 +356,9 @@ export function createCinematic3D(
   const orbital2 = new THREE.Mesh(
     new THREE.TorusGeometry(22, 0.03, 8, 128),
     new THREE.MeshBasicMaterial({
-      color: 0x2266ff,
+      color: 0xc8102e,
       transparent: true,
-      opacity: 0.2,
+      opacity: 0.28,
       blending: THREE.AdditiveBlending,
     })
   );
@@ -364,7 +379,7 @@ export function createCinematic3D(
     new THREE.Points(
       cPartGeo,
       new THREE.PointsMaterial({
-        color: 0x4488ff,
+        color: 0x16a34a,
         size: 0.15,
         transparent: true,
         opacity: 0.4,
@@ -421,10 +436,10 @@ export function createCinematic3D(
     spotlight.position.z = Math.cos(t * 0.3) * 15;
   }
 
-  /* ══════════════════════════════════════════════════════════════════════════
-   * SCENE 3 — BEACH  (Nightlife / Food & Culture)
+  /* ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ
+   * SCENE 3 ΓÇö BEACH  (Nightlife / Food & Culture)
    * 3D ocean, sun/moon transit, palm trees, floating lanterns, stars
-   * ══════════════════════════════════════════════════════════════════════════ */
+   * ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ */
   const beachScene = new THREE.Scene();
   beachScene.fog = new THREE.FogExp2(0x1a0a20, 0.005);
 
@@ -661,7 +676,7 @@ export function createCinematic3D(
     });
   }
 
-  /* ═══════ Scene dispatch & render loop ═══════ */
+  /* ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ Scene dispatch & render loop ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ */
   const scenes: Record<string, { scene: THREE.Scene; update: (t: number, s: number) => void }> = {
     fest: { scene: festScene, update: updateFest },
     conf: { scene: confScene, update: updateConf },
@@ -714,6 +729,15 @@ export function createCinematic3D(
     },
     isLite() {
       return liteMode;
+    },
+    destroy() {
+      open = false;
+      running = false;
+      cancelAnimationFrame(frameId);
+      ac.abort();
+      bgw.hidden = true;
+      if (glEl) glEl.style.display = "";
+      R?.dispose();
     },
   };
 }

@@ -3,28 +3,68 @@ import {
   initiateSTKPush,
   normalizeKenyanPhone,
   orderStore,
+  resolveMpesaCallbackUrl,
 } from "@/lib/mpesa";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { generateTicketId, hashTicket } from "@/lib/tickets";
+import { generateTicketId, hashTicket, createOrderAccessToken, createTicketAccessToken } from "@/lib/tickets";
 import { sendTicketSMS } from "@/lib/notifications";
+import { getSiteCms } from "@/lib/cms";
+import { getAuthContext, logAudit } from "@/lib/auth";
+import { evaluatePromoCode } from "@/lib/promos";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import {
+  priceCartItems,
+  type EngineTierRecord,
+  type RequestedCartItem,
+} from "@/lib/ticket-engine";
+import { issueTicketsForPaidOrder } from "@/lib/order-settlement";
+
+const isUuid = (val: unknown): val is string =>
+  typeof val === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    val
+  );
 
 export async function POST(req: NextRequest) {
+  const ip = getClientIp(req);
+  const ipRl = checkRateLimit(`checkout_ip:${ip}`, 15, 60_000);
+  if (!ipRl.allowed) {
+    return NextResponse.json(
+      { error: `Too many checkout attempts. Try again in ${ipRl.retryAfterSeconds}s.` },
+      { status: 429 }
+    );
+  }
+
   try {
     const body = await req.json();
     const {
       phone,
-      amount,
+      amount: clientAmount,
       eventId,
       tierId,
       tierName,
       quantity = 1,
-      accountRef = "PULSE",
+      items: rawItems,
+      buyerName,
+      buyerEmail,
+      promoCode,
+      affiliateCode,
+      accountRef = "TICKETPROM",
+      idempotencyKey: bodyIdemKey,
     } = body;
 
-    // Validate phone and amount
-    if (!phone || !amount) {
+    const idempotencyKey = (
+      req.headers.get("idempotency-key") ||
+      bodyIdemKey ||
+      ""
+    )
+      .toString()
+      .trim()
+      .slice(0, 120);
+
+    if (!phone) {
       return NextResponse.json(
-        { error: "Phone number and amount are required" },
+        { error: "Phone number is required" },
         { status: 400 }
       );
     }
@@ -37,169 +77,532 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const orderQty = Math.max(1, Math.min(10, Number(quantity) || 1));
-    const totalAmount = Math.round(Number(amount));
-    let reservationMade = false;
-
-    // 1. Supabase Atomic Reservation Check (If Supabase is connected & tierId is a valid UUID)
-    const isUuid =
-      typeof tierId === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-        tierId
+    const cleanEmail = buyerEmail ? String(buyerEmail).trim().toLowerCase().slice(0, 160) : null;
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return NextResponse.json(
+        { error: "Please enter a valid email address." },
+        { status: 400 }
       );
+    }
 
-    if (supabaseAdmin && isUuid) {
-      const { data: reserved, error: rpcErr } = await supabaseAdmin.rpc(
-        "reserve_tickets",
-        {
-          p_tier_id: tierId,
-          p_quantity: orderQty,
+    // Idempotency replay protection for existing orders
+    if (supabaseAdmin && idempotencyKey) {
+      const { data: existingOrder } = await supabaseAdmin
+        .from("orders")
+        .select("id, status, checkout_request_id, amount_kes, discount_kes, service_fee_kes, phone, mpesa_receipt")
+        .eq("idempotency_key", idempotencyKey)
+        .maybeSingle();
+
+      if (existingOrder) {
+        const orderToken = createOrderAccessToken(existingOrder.id);
+        let existingTickets: Array<{ code: string; accessToken: string }> = [];
+        if (existingOrder.status === "paid") {
+          const { data: tks } = await supabaseAdmin
+            .from("tickets")
+            .select("code")
+            .eq("order_id", existingOrder.id);
+          existingTickets = (tks || []).map((t) => ({
+            code: t.code,
+            accessToken: createTicketAccessToken(t.code),
+          }));
         }
-      );
-
-      if (rpcErr) {
-        console.error("Supabase reserve_tickets error:", rpcErr);
-      } else if (!reserved) {
-        return NextResponse.json(
-          {
-            error:
-              "Sorry, tickets in this tier are currently sold out or reserved by others.",
-          },
-          { status: 409 }
-        );
-      } else {
-        reservationMade = true;
+        return NextResponse.json({
+          success: true,
+          idempotentReplay: true,
+          status: existingOrder.status,
+          checkoutRequestId: existingOrder.checkout_request_id,
+          orderId: existingOrder.id,
+          orderUrl: `/orders/${existingOrder.id}?token=${encodeURIComponent(orderToken)}`,
+          phone: existingOrder.phone,
+          amount: existingOrder.amount_kes,
+          discountKes: existingOrder.discount_kes,
+          serviceFeeKes: existingOrder.service_fee_kes,
+          mpesaReceipt: existingOrder.mpesa_receipt,
+          tickets: existingTickets,
+        });
       }
     }
 
-    // 2. Determine Callback URL
-    const baseUrl =
-      process.env.NEXT_PUBLIC_BASE_URL ||
-      req.nextUrl.origin ||
-      "http://localhost:3000";
-    const callbackUrl = `${baseUrl.replace(/\/$/, "")}/api/mpesa/callback`;
+    const requestedItems: RequestedCartItem[] =
+      Array.isArray(rawItems) && rawItems.length > 0
+        ? rawItems
+        : tierId
+        ? [{ tierId: String(tierId), quantity: Math.max(1, Math.round(Number(quantity) || 1)) }]
+        : [];
 
-    // 3. Initiate Daraja M-Pesa STK Push
+    const auth = await getAuthContext();
+    const cms = await getSiteCms();
+
+    let resolvedAmount = Math.max(0, Math.round(Number(clientAmount) || 0));
+    let discountKes = 0;
+    let serviceFeeKes = 0;
+    let appliedPromoCode: string | undefined;
+    const cleanAffiliateCode = affiliateCode
+      ? String(affiliateCode).trim().toUpperCase().slice(0, 32)
+      : undefined;
+
+    let resolvedEventId = eventId as string | undefined;
+    let resolvedPrimaryTierId = tierId as string | undefined;
+    let resolvedEventTitle = "TicketProm Event";
+    let resolvedTierName = String(tierName || "Ticket Pass");
+    let totalUnits = Math.max(1, Math.round(Number(quantity) || 1));
+    let pricedItems: ReturnType<typeof priceCartItems> extends infer R
+      ? R extends { valid: true; items: infer I }
+        ? I
+        : never
+      : never = [];
+    let reservationMade = false;
+
+    const allUuidTiers =
+      requestedItems.length > 0 && requestedItems.every((it) => isUuid(it.tierId));
+
+    if (supabaseAdmin && allUuidTiers) {
+      const tierIds = Array.from(new Set(requestedItems.map((i) => i.tierId)));
+      const { data: tierRows, error: tierFetchErr } = await supabaseAdmin
+        .from("ticket_tiers")
+        .select(
+          `id, event_id, name, price_kes, capacity, sold, reserved,
+           sales_start, sales_end, tier_type, tickets_per_unit,
+           min_quantity, max_quantity, max_scans, valid_days, seating_zone,
+           group_discount_min_qty, group_discount_pct,
+           events (id, title, status)`
+        )
+        .in("id", tierIds);
+
+      if (tierFetchErr || !tierRows || tierRows.length === 0) {
+        return NextResponse.json(
+          { error: "Selected ticket tier not found." },
+          { status: 404 }
+        );
+      }
+
+      const tierMap = new Map<string, EngineTierRecord>();
+      let targetEvent: { id: string; title: string; status: string } | null = null;
+
+      for (const row of tierRows) {
+        const evData = (Array.isArray(row.events) ? row.events[0] : row.events) as {
+          id: string;
+          title: string;
+          status: string;
+        } | null;
+
+        if (!evData || evData.status !== "published") {
+          return NextResponse.json(
+            { error: "Ticket sales are closed for this event." },
+            { status: 400 }
+          );
+        }
+        if (targetEvent && targetEvent.id !== evData.id) {
+          return NextResponse.json(
+            { error: "All tiers in a single checkout must belong to the same event." },
+            { status: 400 }
+          );
+        }
+        targetEvent = evData;
+        tierMap.set(row.id, row as unknown as EngineTierRecord);
+      }
+
+      const pricing = priceCartItems(requestedItems, tierMap);
+      if (!pricing.valid) {
+        return NextResponse.json({ error: pricing.error }, { status: 400 });
+      }
+
+      pricedItems = pricing.items;
+      totalUnits = pricing.totalUnits;
+      resolvedEventId = targetEvent!.id;
+      resolvedPrimaryTierId = pricedItems[0].tierId;
+      resolvedEventTitle = targetEvent!.title;
+      resolvedTierName =
+        pricedItems.length > 1
+          ? `${pricedItems.length} Tiers`
+          : pricedItems[0].tierName;
+
+      const promoEval = await evaluatePromoCode(
+        promoCode,
+        resolvedEventId,
+        pricing.subtotalAfterGroupKes
+      );
+      if (!promoEval.valid) {
+        return NextResponse.json(
+          { error: promoEval.reason || "Invalid promo code." },
+          { status: 400 }
+        );
+      }
+
+      discountKes = pricing.groupDiscountKes + promoEval.discountKes;
+      appliedPromoCode = promoEval.code;
+      const discountedSubtotal = promoEval.finalSubtotalKes;
+      const feePct = Number(cms.platform.serviceFeePct) || 0;
+      serviceFeeKes =
+        discountedSubtotal > 0 ? Math.round((discountedSubtotal * feePct) / 100) : 0;
+      resolvedAmount = discountedSubtotal + serviceFeeKes;
+
+      const reservePayload = pricedItems.map((p) => ({
+        tier_id: p.tierId,
+        quantity: p.unitQuantity,
+      }));
+      const { data: reserved, error: rpcErr } = await supabaseAdmin.rpc(
+        "reserve_order_items",
+        { p_items: reservePayload }
+      );
+
+      if (rpcErr) {
+        if (pricedItems.length === 1) {
+          const { data: singleRes, error: singleErr } = await supabaseAdmin.rpc(
+            "reserve_tickets",
+            { p_tier_id: pricedItems[0].tierId, p_quantity: pricedItems[0].unitQuantity }
+          );
+          if (singleErr || !singleRes) {
+            return NextResponse.json(
+              { error: "Sorry, not enough tickets remain in this tier right now." },
+              { status: 409 }
+            );
+          }
+        } else {
+          return NextResponse.json(
+            { error: "Could not reserve tickets. Please try again." },
+            { status: 500 }
+          );
+        }
+      } else if (!reserved) {
+        return NextResponse.json(
+          { error: "Sorry, not enough tickets remain in one or more selected tiers." },
+          { status: 409 }
+        );
+      }
+      reservationMade = true;
+    }
+
+    // Handle Free (0 KES) / 100%-Discount Orders Directly Without M-Pesa STK Push
+    if (resolvedAmount === 0) {
+      const freeReceipt = `FREE-${Date.now().toString(36).toUpperCase()}`;
+      const freeCheckoutId = `FREE_CHK_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+      let dbOrderId = `ORD-${Date.now().toString(36).toUpperCase()}`;
+      let tickets: Array<{ code: string; accessToken: string }> = [];
+
+      if (supabaseAdmin && isUuid(resolvedEventId) && isUuid(resolvedPrimaryTierId)) {
+        const { data: insertedOrder, error: orderErr } = await supabaseAdmin
+          .from("orders")
+          .insert({
+            buyer_id: auth?.user.id || null,
+            buyer_name: buyerName ? String(buyerName).slice(0, 120) : null,
+            buyer_email: cleanEmail,
+            event_id: resolvedEventId,
+            tier_id: resolvedPrimaryTierId,
+            order_type: "ticket",
+            quantity: totalUnits,
+            amount_kes: 0,
+            discount_kes: discountKes,
+            service_fee_kes: 0,
+            promo_code: appliedPromoCode || null,
+            affiliate_code: cleanAffiliateCode || null,
+            idempotency_key: idempotencyKey || null,
+            phone: norm.phone,
+            status: "pending",
+            checkout_request_id: freeCheckoutId,
+            expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+          })
+          .select("id")
+          .single();
+
+        if (orderErr || !insertedOrder?.id) {
+          if (reservationMade) {
+            for (const p of pricedItems) {
+              await supabaseAdmin.rpc("release_tier_reservation", {
+                p_tier_id: p.tierId,
+                p_quantity: p.unitQuantity,
+              });
+            }
+          }
+          return NextResponse.json(
+            { error: "Could not complete free registration." },
+            { status: 500 }
+          );
+        }
+
+        dbOrderId = insertedOrder.id;
+
+        if (pricedItems.length > 0) {
+          await supabaseAdmin.from("order_items").insert(
+            pricedItems.map((p) => ({
+              order_id: dbOrderId,
+              tier_id: p.tierId,
+              quantity: p.unitQuantity,
+              unit_price_kes: p.unitPriceKes,
+              discount_kes: p.groupDiscountKes,
+              line_total_kes: p.netSubtotalKes,
+            }))
+          );
+        }
+
+        await supabaseAdmin.rpc("confirm_reservation", {
+          p_checkout_request_id: freeCheckoutId,
+          p_receipt_number: freeReceipt,
+          p_paid_amount: 0,
+        });
+
+        tickets = await issueTicketsForPaidOrder({
+          orderId: dbOrderId,
+          receiptNumber: freeReceipt,
+          paidAmountKes: 0,
+          pricedItemsOverride: pricedItems,
+        });
+      } else {
+        const memTickets = Array.from({ length: totalUnits }).map(() => {
+          const code = generateTicketId();
+          return { code, hash: hashTicket(code) };
+        });
+        orderStore.set(freeCheckoutId, {
+          orderId: dbOrderId,
+          checkoutRequestId: freeCheckoutId,
+          orderType: "ticket",
+          phone: norm.phone,
+          amount: 0,
+          quantity: totalUnits,
+          eventId: resolvedEventId,
+          eventTitle: resolvedEventTitle,
+          tierId: resolvedPrimaryTierId,
+          tierName: resolvedTierName,
+          status: "paid",
+          mpesaReceipt: freeReceipt,
+          createdAt: Date.now(),
+          tickets: memTickets,
+        });
+        tickets = memTickets.map((t) => ({
+          code: t.code,
+          accessToken: createTicketAccessToken(t.code),
+        }));
+      }
+
+      await logAudit({
+        actorId: auth?.user.id || null,
+        actorEmail: cleanEmail || norm.phone,
+        action: "order.free_issued",
+        entityType: "order",
+        entityId: dbOrderId,
+        metadata: { receipt: freeReceipt, totalUnits, promoCode: appliedPromoCode },
+        req,
+      });
+
+      const orderToken = createOrderAccessToken(dbOrderId);
+      return NextResponse.json({
+        success: true,
+        freeOrder: true,
+        status: "paid",
+        checkoutRequestId: freeCheckoutId,
+        orderId: dbOrderId,
+        orderUrl: `/orders/${dbOrderId}?token=${encodeURIComponent(orderToken)}`,
+        mpesaReceipt: freeReceipt,
+        phone: norm.phone,
+        amount: 0,
+        discountKes,
+        serviceFeeKes: 0,
+        tickets,
+        customerMessage: "Pass confirmed! No payment required.",
+      });
+    }
+
+    const isLiveDaraja = Boolean(
+      process.env.MPESA_CONSUMER_KEY &&
+        process.env.MPESA_CONSUMER_SECRET &&
+        process.env.MPESA_PASSKEY &&
+        !process.env.MPESA_CONSUMER_KEY.includes("your_")
+    );
+
+    if (!isLiveDaraja && !cms.platform.allowDemoCheckout) {
+      if (reservationMade && supabaseAdmin) {
+        for (const p of pricedItems) {
+          await supabaseAdmin.rpc("release_tier_reservation", {
+            p_tier_id: p.tierId,
+            p_quantity: p.unitQuantity,
+          });
+        }
+      }
+      return NextResponse.json(
+        { error: "M-Pesa payment gateway is not configured." },
+        { status: 503 }
+      );
+    }
+
+    const callbackUrl = resolveMpesaCallbackUrl(req.nextUrl.origin);
+
     let stkRes;
     try {
       stkRes = await initiateSTKPush({
         phone: norm.phone,
-        amount: totalAmount,
+        amount: resolvedAmount,
         accountRef: String(accountRef).slice(0, 12),
         callbackUrl,
-        description: `Ticket ${tierName || "Pulse"}`,
+        description: `Ticket ${resolvedTierName}`,
       });
     } catch (stkErr) {
-      console.error("M-Pesa STK Push initiation failed:", stkErr);
-
-      // Rollback reservation if it was made
-      if (reservationMade && supabaseAdmin && tierId) {
-        try {
-          await supabaseAdmin.rpc("release_reservation", {
-            p_checkout_request_id: "FAILED_PRE_INIT",
+      if (reservationMade && supabaseAdmin) {
+        for (const p of pricedItems) {
+          await supabaseAdmin.rpc("release_tier_reservation", {
+            p_tier_id: p.tierId,
+            p_quantity: p.unitQuantity,
           });
-        } catch {
-          // ignore rollback error
         }
       }
-
       return NextResponse.json(
         {
           error:
             stkErr instanceof Error
               ? stkErr.message
-              : "Failed to initiate M-Pesa STK push. Please check your phone number and try again.",
+              : "Failed to initiate M-Pesa STK push.",
         },
         { status: 502 }
       );
     }
 
     const checkoutRequestId = stkRes.CheckoutRequestID;
-    const orderId = `ORD-${Date.now().toString(36).toUpperCase()}`;
+    let dbOrderId = `ORD-${Date.now().toString(36).toUpperCase()}`;
 
-    // 4. Record Pending Order in Supabase if connected
-    if (supabaseAdmin && isUuid) {
-      const { error: orderErr } = await supabaseAdmin.from("orders").insert({
-        event_id: eventId,
-        tier_id: tierId,
-        quantity: orderQty,
-        amount_kes: totalAmount,
-        phone: norm.phone,
-        status: "pending",
-        checkout_request_id: checkoutRequestId,
-        expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
-      });
+    if (supabaseAdmin && isUuid(resolvedEventId) && isUuid(resolvedPrimaryTierId)) {
+      const { data: insertedOrder, error: orderErr } = await supabaseAdmin
+        .from("orders")
+        .insert({
+          buyer_id: auth?.user.id || null,
+          buyer_name: buyerName ? String(buyerName).slice(0, 120) : null,
+          buyer_email: cleanEmail,
+          event_id: resolvedEventId,
+          tier_id: resolvedPrimaryTierId,
+          order_type: "ticket",
+          quantity: totalUnits,
+          amount_kes: resolvedAmount,
+          discount_kes: discountKes,
+          service_fee_kes: serviceFeeKes,
+          promo_code: appliedPromoCode || null,
+          affiliate_code: cleanAffiliateCode || null,
+          idempotency_key: idempotencyKey || null,
+          phone: norm.phone,
+          status: "pending",
+          checkout_request_id: checkoutRequestId,
+          expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+        })
+        .select("id")
+        .single();
 
-      if (orderErr) {
-        console.error("Failed to record order in Supabase:", orderErr);
+      if (!orderErr && insertedOrder?.id) {
+        dbOrderId = insertedOrder.id;
+        if (pricedItems.length > 0) {
+          await supabaseAdmin.from("order_items").insert(
+            pricedItems.map((p) => ({
+              order_id: dbOrderId,
+              tier_id: p.tierId,
+              quantity: p.unitQuantity,
+              unit_price_kes: p.unitPriceKes,
+              discount_kes: p.groupDiscountKes,
+              line_total_kes: p.netSubtotalKes,
+            }))
+          );
+        }
       }
     }
 
-    // 5. Always record in orderStore for live in-memory polling & demo mode
     orderStore.set(checkoutRequestId, {
-      orderId,
+      orderId: dbOrderId,
       checkoutRequestId,
+      orderType: "ticket",
       phone: norm.phone,
-      amount: totalAmount,
-      eventId,
-      tierId,
+      amount: resolvedAmount,
+      quantity: totalUnits,
+      eventId: resolvedEventId,
+      eventTitle: resolvedEventTitle,
+      tierId: resolvedPrimaryTierId,
+      tierName: resolvedTierName,
+      promoCode: appliedPromoCode,
+      discountKes,
+      affiliateCode: cleanAffiliateCode,
       status: "pending",
       createdAt: Date.now(),
     });
 
-    // 6. If running in simulated sandbox mode (no live Daraja keys), auto-settle after 3 seconds for seamless demo testing
-    const isLiveDaraja = Boolean(
-      process.env.MPESA_CONSUMER_KEY &&
-        process.env.MPESA_CONSUMER_SECRET &&
-        process.env.MPESA_PASSKEY
-    );
-
-    if (!isLiveDaraja) {
-      setTimeout(() => {
+    if (!isLiveDaraja && cms.platform.allowDemoCheckout) {
+      setTimeout(async () => {
         const order = orderStore.get(checkoutRequestId);
-        if (order && order.status === "pending") {
-          const tickets = Array.from({ length: orderQty }).map(() => {
+        if (!order || order.status !== "pending") return;
+
+        const receipt = `SIM${Math.floor(100000 + Math.random() * 900000)}KE`;
+
+        if (supabaseAdmin && isUuid(resolvedPrimaryTierId)) {
+          const { data: confirmRes } = await supabaseAdmin.rpc(
+            "confirm_reservation",
+            {
+              p_checkout_request_id: checkoutRequestId,
+              p_receipt_number: receipt,
+              p_paid_amount: resolvedAmount,
+            }
+          );
+
+          if (confirmRes?.success && !confirmRes.already_paid) {
+            const issued = await issueTicketsForPaidOrder({
+              orderId: confirmRes.order_id,
+              receiptNumber: receipt,
+              paidAmountKes: resolvedAmount,
+              pricedItemsOverride: pricedItems,
+            });
+            orderStore.set(checkoutRequestId, {
+              ...order,
+              status: "paid",
+              mpesaReceipt: receipt,
+              tickets: issued.map((t) => ({ code: t.code, hash: hashTicket(t.code) })),
+            });
+          }
+        } else {
+          const memTickets = Array.from({ length: totalUnits }).map(() => {
             const code = generateTicketId();
             return { code, hash: hashTicket(code) };
           });
-          const receipt = `SG75${Math.floor(
-            100000 + Math.random() * 900000
-          )}KE`;
           orderStore.set(checkoutRequestId, {
             ...order,
             status: "paid",
             mpesaReceipt: receipt,
-            tickets,
+            tickets: memTickets,
           });
-
           sendTicketSMS({
             phone: order.phone,
-            eventTitle: "Pulse Event",
-            tierName: tierName || "Ticket Pass",
-            ticketCode: tickets[0].code,
+            eventTitle: resolvedEventTitle,
+            tierName: resolvedTierName,
+            ticketCode: memTickets[0].code,
             receiptNumber: receipt,
-          }).catch((err) => console.error("Simulated ticket SMS error:", err));
+          }).catch(() => {});
         }
+
+        await logAudit({
+          actorEmail: norm.phone,
+          action: "order.demo_settled",
+          entityType: "order",
+          entityId: dbOrderId,
+          metadata: {
+            receipt,
+            amount: resolvedAmount,
+            discountKes,
+            promoCode: appliedPromoCode,
+            affiliateCode: cleanAffiliateCode,
+          },
+        });
       }, 3000);
     }
 
+    const orderToken = createOrderAccessToken(dbOrderId);
     return NextResponse.json({
       success: true,
       checkoutRequestId,
-      orderId,
+      orderId: dbOrderId,
+      orderUrl: `/orders/${dbOrderId}?token=${encodeURIComponent(orderToken)}`,
       phone: norm.phone,
-      amount: totalAmount,
+      amount: resolvedAmount,
+      discountKes,
+      serviceFeeKes,
       customerMessage:
         stkRes.CustomerMessage ||
-        `M-Pesa STK prompt sent to ${norm.phone}. Enter your PIN to complete the transaction.`,
+        `Check your phone (${norm.phone}) and enter your M-Pesa PIN.`,
     });
   } catch (error) {
     console.error("Checkout route error:", error);
     return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Internal server error",
-      },
+      { error: error instanceof Error ? error.message : "Internal server error" },
       { status: 500 }
     );
   }

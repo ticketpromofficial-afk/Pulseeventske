@@ -3,8 +3,7 @@
 import { useEffect } from "react";
 
 /**
- * Registers the Pulse Events KE service worker for offline gate scanning.
- * Place this component once in the app layout (or scanner page).
+ * Registers the TicketProm service worker for gate scanning support.
  */
 export default function ServiceWorkerRegistration() {
   useEffect(() => {
@@ -13,9 +12,6 @@ export default function ServiceWorkerRegistration() {
     navigator.serviceWorker
       .register("/sw.js", { scope: "/" })
       .then((reg) => {
-        console.log("[Pulse SW] Registered:", reg.scope);
-
-        // Listen for updates
         reg.onupdatefound = () => {
           const installing = reg.installing;
           if (!installing) return;
@@ -24,13 +20,13 @@ export default function ServiceWorkerRegistration() {
               installing.state === "activated" &&
               navigator.serviceWorker.controller
             ) {
-              console.log("[Pulse SW] Updated and active.");
+              console.info("[TicketProm SW] Updated and active.");
             }
           };
         };
       })
       .catch((err) => {
-        console.warn("[Pulse SW] Registration failed:", err);
+        console.warn("[TicketProm SW] Registration failed:", err);
       });
   }, []);
 

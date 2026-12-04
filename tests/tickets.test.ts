@@ -1,4 +1,10 @@
-import { generateTicketId, hashTicket, verifyTicket } from "../src/lib/tickets";
+import {
+  generateTicketId,
+  hashTicket,
+  verifyTicket,
+  encodeQrPayload,
+  parseQrPayload,
+} from "../src/lib/tickets";
 
 describe("tickets", () => {
   test("generateTicketId returns a TKT- prefixed string", () => {
@@ -20,5 +26,14 @@ describe("tickets", () => {
   test("verifyTicket returns false for tampered hash", () => {
     const id = generateTicketId();
     expect(verifyTicket(id, "invalid-hash")).toBe(false);
+    expect(verifyTicket(id, "0".repeat(64))).toBe(false);
+  });
+
+  test("encodeQrPayload and parseQrPayload roundtrip JSON and plain codes", () => {
+    const id = "TKT-123456ABCDEF";
+    const hash = hashTicket(id);
+    const encoded = encodeQrPayload(id, hash);
+    expect(parseQrPayload(encoded)).toEqual({ code: id, hash });
+    expect(parseQrPayload("tkt-123456abcdef")).toEqual({ code: id });
   });
 });

@@ -1,20 +1,13 @@
 /* ─────────────────────────────────────────────────────────────────────────────
- * Pulse Events KE — Offline-First Service Worker
+ * TicketProm — Offline-First Service Worker
  *
  * Strategy:
- *  • App Shell (HTML, CSS, JS, fonts) → Cache-First with network update
  *  • /api/tickets/verify           → Network-First, offline fallback to IndexedDB
- *  • Scanner page                  → Cache-First so gate crew can open it offline
- *  • Everything else               → Network-First with cache fallback
- *
- * Offline Gate Scanning:
- *  When online, the scanner pre-fetches valid ticket hashes for the active event
- *  and stores them in IndexedDB. When offline, verification runs locally against
- *  the cached hashes, and scan results are queued for sync when connectivity
- *  returns (via Background Sync API if available, or manual flush).
+ *  • /scanner                      → Cache-First so gate crew can open it offline
+ *  • Everything else (public GET)  → Network-First with safe Response fallback
  * ───────────────────────────────────────────────────────────────────────────── */
 
-const CACHE_NAME = "pulse-ke-v1";
+const CACHE_NAME = "ticketprom-v2";
 const APP_SHELL = [
   "/scanner",
   "/manifest.json",
@@ -100,8 +93,9 @@ async function queuePendingScan(scanRecord) {
 }
 
 /* ═══════ Offline ticket verification ═══════ */
-async function offlineVerify(code) {
-  const ticket = await getCachedTicket(code);
+async function offlineVerify(code, expectedEventId, gateName) {
+  const cleanCode = String(code || "").trim().toUpperCase();
+  const ticket = await getCachedTicket(cleanCode);
 
   if (!ticket) {
     return new Response(
@@ -111,6 +105,21 @@ async function offlineVerify(code) {
         reason: "Ticket not found in offline cache. Connect to sync tickets.",
       }),
       { status: 404, headers: { "Content-Type": "application/json" } }
+    );
+  }
+
+  if (
+    expectedEventId &&
+    expectedEventId !== "all" &&
+    ticket.event_id !== expectedEventId
+  ) {
+    return new Response(
+      JSON.stringify({
+        valid: false,
+        offline: true,
+        reason: "Wrong event: this ticket belongs to a different event.",
+      }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
     );
   }
 
@@ -138,10 +147,12 @@ async function offlineVerify(code) {
     );
   }
 
-  // Mark as used locally and queue for sync
-  await markTicketUsedLocally(code);
+  // Mark as used locally and queue for conflict-checked sync
+  await markTicketUsedLocally(cleanCode);
   await queuePendingScan({
-    code,
+    code: cleanCode,
+    gateName: gateName || "Offline Gate",
+    eventId: expectedEventId || ticket.event_id,
     action: "check_in",
     timestamp: new Date().toISOString(),
   });
@@ -152,7 +163,7 @@ async function offlineVerify(code) {
       offline: true,
       ticket: {
         code: ticket.code,
-        tierId: ticket.tier_name || "General Admission",
+        tierName: ticket.tier_name || "General Admission",
         eventId: ticket.event_id,
       },
       message: "OFFLINE ADMIT — Will sync when connected",
@@ -165,6 +176,11 @@ async function offlineVerify(code) {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
+  // Ignore cross-origin requests (Supabase, CDNs, browser extensions)
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
   // Ticket verify endpoint — network first, offline fallback
   if (
     url.pathname === "/api/tickets/verify" &&
@@ -176,7 +192,7 @@ self.addEventListener("fetch", (event) => {
           // Offline — parse the request body and verify locally
           try {
             const body = await event.request.json();
-            return offlineVerify(body.code);
+            return offlineVerify(body.code, body.eventId, body.gateName);
           } catch {
             return new Response(
               JSON.stringify({
@@ -192,23 +208,40 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Scanner page — cache first
-  if (url.pathname === "/scanner") {
+  // Scanner page — cache first with safe Response fallback
+  if (url.pathname === "/scanner" && event.request.method === "GET") {
     event.respondWith(
-      caches.match(event.request).then(
-        (cached) =>
-          cached ||
-          fetch(event.request).then((resp) => {
+      caches.match(event.request).then(async (cached) => {
+        if (cached) return cached;
+        try {
+          const resp = await fetch(event.request);
+          if (resp.ok) {
             const clone = resp.clone();
             caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
-            return resp;
-          })
-      )
+          }
+          return resp;
+        } catch {
+          return new Response("Scanner offline", { status: 503 });
+        }
+      })
     );
     return;
   }
 
-  // All other requests — network first, cache fallback
+  // Never intercept Next dev/HMR assets, APIs, auth/login, admin, dashboard, or private ticket pages
+  if (
+    url.pathname.startsWith("/_next/") ||
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/login") ||
+    url.pathname.startsWith("/admin") ||
+    url.pathname.startsWith("/dashboard") ||
+    url.pathname.startsWith("/tickets/") ||
+    url.pathname.startsWith("/my-tickets")
+  ) {
+    return;
+  }
+
+  // Only cache static shell & public pages on GET, always returning a valid Response
   if (event.request.method === "GET") {
     event.respondWith(
       fetch(event.request)
@@ -219,7 +252,10 @@ self.addEventListener("fetch", (event) => {
           }
           return resp;
         })
-        .catch(() => caches.match(event.request))
+        .catch(async () => {
+          const cached = await caches.match(event.request);
+          return cached || Response.error();
+        })
     );
   }
 });
@@ -253,17 +289,17 @@ async function flushPendingScans() {
 
       const scan = cursor.value;
       try {
-        const resp = await fetch("/api/tickets/verify", {
+        const resp = await fetch("/api/tickets/offline-sync", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             code: scan.code,
-            hash: "offline_sync",
+            gateName: scan.gateName,
+            eventId: scan.eventId,
             offlineTimestamp: scan.timestamp,
           }),
         });
         if (resp.ok || resp.status === 409) {
-          // 409 = already used, still counts as synced
           toDelete.push(cursor.key);
         }
       } catch {
