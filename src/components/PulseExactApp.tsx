@@ -238,6 +238,8 @@ export default function PulseExactApp({
       n: string;
       p: number;
       l: number;
+      capacity?: number;
+      sold?: number;
     }
     interface PulseEvent {
       id: string;
@@ -250,6 +252,7 @@ export default function PulseExactApp({
       county?: string;
       hue: number;
       promo: number;
+      recentBookingsCount?: number;
       posterUrl?: string | null;
       featuredOverride?: boolean;
       desc: string;
@@ -259,6 +262,8 @@ export default function PulseExactApp({
     let cat = "All";
     let county = "All Counties";
     let dateWindow: DateWindow = "all";
+    let searchQuery = "";
+    let sortMode: "featured" | "selling_fast" | "soonest" | "lowest_price" = "featured";
     const affiliateCode =
       new URLSearchParams(window.location.search).get("ref")?.trim().toUpperCase() ||
       "";
@@ -385,9 +390,27 @@ export default function PulseExactApp({
             (e.county || "").toLowerCase().includes(county.toLowerCase()) ||
             e.venue.toLowerCase().includes(county.toLowerCase());
           const matchDate = matchesDateWindow(e.startsAt, dateWindow);
-          return matchCat && matchCounty && matchDate;
+          const q = searchQuery.trim().toLowerCase();
+          const matchSearch =
+            !q ||
+            e.title.toLowerCase().includes(q) ||
+            e.venue.toLowerCase().includes(q) ||
+            (e.desc || "").toLowerCase().includes(q);
+          return matchCat && matchCounty && matchDate && matchSearch;
         })
-        .sort((a, b) => b.promo - a.promo);
+        .sort((a, b) => {
+          if (sortMode === "lowest_price") return min(a) - min(b);
+          if (sortMode === "soonest") {
+            return new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime();
+          }
+          if (sortMode === "selling_fast") {
+            return (
+              ((b.recentBookingsCount || 0) + b.promo * 10) -
+              ((a.recentBookingsCount || 0) + a.promo * 10)
+            );
+          }
+          return b.promo - a.promo;
+        });
 
       const gridEl = $("#grid");
       if (gridEl) {
@@ -395,6 +418,20 @@ export default function PulseExactApp({
           ? list
               .map((e) => {
                 const safePoster = sanitizeUrl(e.posterUrl);
+                const totalRem = e.tiers.reduce((s, t) => s + Math.max(0, t.l || 0), 0);
+                const totalCap = e.tiers.reduce((s, t) => s + Math.max(0, t.capacity || 0), 0);
+                const soldPct =
+                  totalCap > 0
+                    ? Math.round(((totalCap - totalRem) / totalCap) * 100)
+                    : 0;
+                const scarcityBadge =
+                  totalRem <= 0
+                    ? '<span class="badge" style="background:#c8102e;color:#fff;right:auto;left:12px">Waitlist</span>'
+                    : totalRem <= 15
+                    ? `<span class="badge" style="background:#c8102e;color:#fff;right:auto;left:12px">Only ${totalRem} left</span>`
+                    : soldPct >= 65
+                    ? '<span class="badge" style="background:#c8102e;color:#fff;right:auto;left:12px">Selling Fast</span>'
+                    : "";
                 return `<article class="ev" data-id="${esc(
                   e.id
                 )}"><div class="kenya-ribbon"></div><div class="art kenya-flag-cover">${
@@ -405,7 +442,7 @@ export default function PulseExactApp({
                         e.title
                       )}" loading="lazy" class="art-poster" /><div class="art-blend"></div>`
                     : `<span class="art-title">${esc(e.title)}</span>`
-                }${
+                }${scarcityBadge}${
                   e.promo > 1
                     ? '<span class="badge">Featured</span>'
                     : e.promo
@@ -415,9 +452,9 @@ export default function PulseExactApp({
                   safePoster ? `<b class="ev-card-title">${esc(e.title)}</b>` : ""
                 }<b>${esc(e.cat)}</b><span>${esc(
                   e.date
-                )}</span><span>${esc(e.venue)}</span><span>From KES ${f(
-                  min(e)
-                )}</span><div class="more"><span>${esc(
+                )}</span><span>${esc(e.venue)}</span><span>${
+                  min(e) > 0 ? `From KES ${f(min(e))}` : "Free Entry"
+                }</span><div class="more"><span>${esc(
                   (e.desc || "").slice(0, 160)
                 )}</span><span>${e.tiers
                   .map((t) => `${esc(t.n)} KES ${f(t.p)}`)
@@ -425,10 +462,10 @@ export default function PulseExactApp({
                     ", "
                   )}</span></div><div class="row"><button class="btn ghost" data-m="1" aria-expanded="false">Details</button><a class="btn" href="/events/${esc(
                   e.slug || e.id
-                )}">Get Tickets</a></div></div></article>`;
+                )}">${totalRem <= 0 ? "Join Waitlist" : "Get Tickets"}</a></div></div></article>`;
               })
               .join("")
-          : '<p class="lead">Nothing under this filter right now. Try another county or date.</p>';
+          : '<p class="lead">Nothing under this filter right now. Try another search, county, or date.</p>';
       }
     }
 
@@ -470,6 +507,28 @@ export default function PulseExactApp({
       sig
     );
 
+    const searchEl = $("#home-search") as HTMLInputElement | null;
+    searchEl?.addEventListener(
+      "input",
+      () => {
+        searchQuery = searchEl.value || "";
+        render();
+      },
+      sig
+    );
+
+    const sortSel = $("#sort-sel") as HTMLSelectElement | null;
+    sortSel?.addEventListener(
+      "change",
+      () => {
+        sortMode =
+          (sortSel.value as "featured" | "selling_fast" | "soonest" | "lowest_price") ||
+          "featured";
+        render();
+      },
+      sig
+    );
+
     const gridEl = $("#grid");
     gridEl?.addEventListener(
       "click",
@@ -502,16 +561,11 @@ export default function PulseExactApp({
 
     let activePay: PayConfig | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
-    let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
     function cleanupCheckout() {
       if (pollTimer) {
         clearInterval(pollTimer);
         pollTimer = null;
-      }
-      if (countdownTimer) {
-        clearInterval(countdownTimer);
-        countdownTimer = null;
       }
     }
 
@@ -540,7 +594,6 @@ export default function PulseExactApp({
               <span style="display:inline-flex;align-items:center;justify-content:center;background:#ffffff;border:1px solid rgba(11,13,12,0.12);border-radius:8px;padding:3px 7px;height:26px">
                 <img src="/brands/mpesa.svg" alt="M-Pesa" style="height:18px;width:auto;display:block" />
               </span>
-              <span class="chip" style="font-size:11px;padding:2px 10px">Express Checkout</span>
             </div>
             <h3 id="mt" style="font-family:'JetBrains Mono',monospace;font-weight:800;font-size:19px;margin:0;line-height:1.2">${esc(
               config.label
@@ -723,10 +776,17 @@ export default function PulseExactApp({
           if (data.status === "paid") {
             renderPaidSuccess(data, config);
           } else {
-            renderAwaitingPin(data.checkoutRequestId, data.phone || v, data.amount ?? totalAmt, config);
+            renderAwaitingPin(
+              data.checkoutRequestId,
+              data.phone || v,
+              data.amount ?? totalAmt,
+              config,
+              data.expiresAt
+            );
           }
-        } catch {
-          renderPaymentFailed(v, totalAmt, config, "");
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "";
+          renderPaymentFailed(v, totalAmt, config, "", msg);
         }
       });
     }
@@ -735,18 +795,23 @@ export default function PulseExactApp({
       phone: string,
       totalAmt: number,
       config: PayConfig,
-      checkoutRequestId: string
+      checkoutRequestId: string,
+      errorReason?: string
     ) {
       cleanupCheckout();
       const mpBox = $("#mp-box");
       if (!mpBox) return;
+
+      const reasonText =
+        errorReason ||
+        "We apologize, we were unable to process your payment. Try again.";
 
       mpBox.innerHTML = `
         <div class="kenya-ribbon" style="border-radius:4px;margin-bottom:4px"></div>
         <div style="text-align:center;display:grid;gap:12px">
           <h3 style="font-family:'JetBrains Mono',monospace;font-weight:800;font-size:19px;margin:0">Payment Unable to Complete</h3>
           <p style="color:var(--a);font-size:13px;margin:0;line-height:1.5;font-weight:600">
-            We apologize, we were unable to process your payment. Try again.
+            ${esc(reasonText)}
           </p>
           <label style="display:grid;gap:6px;font-size:12px;color:var(--mute);text-align:left">
             Confirm M-Pesa Phone Number
@@ -755,7 +820,7 @@ export default function PulseExactApp({
             )}" style="width:100%" />
           </label>
           <div id="mp-retry-err" style="color:var(--a);font-size:12px;min-height:16px"></div>
-          <button class="btn" id="mp-retry" style="width:100%">Try Again: KES ${f(totalAmt)}</button>
+          <button class="btn" id="mp-retry" style="width:100%">Retry Again: KES ${f(totalAmt)}</button>
           ${
             checkoutRequestId
               ? `<button class="btn ghost" id="mp-verify-fail" style="width:100%;font-size:12px">Verify M-Pesa Status</button>`
@@ -797,7 +862,8 @@ export default function PulseExactApp({
       checkoutRequestId: string,
       phone: string,
       totalAmt: number,
-      config: PayConfig
+      config: PayConfig,
+      expiresAtIso?: string
     ) {
       const mpBox = $("#mp-box");
       if (!mpBox) return;
@@ -813,9 +879,6 @@ export default function PulseExactApp({
           <p style="color:var(--mute);font-size:13px;margin:0;line-height:1.5">
             Authorize the M-Pesa prompt on <b style="color:var(--ink)">${esc(phone)}</b> for <b style="color:var(--b)">KES ${f(totalAmt)}</b>.
           </p>
-          <div style="font-size:12px;color:var(--mute);display:flex;align-items:center;justify-content:center;gap:6px">
-            Waiting for Safaricom (<span id="mp-timer">60</span>s)
-          </div>
           <button class="btn ghost" id="mp-verify" style="display:none;width:100%;font-size:12px">Already paid? Verify M-Pesa Status</button>
           <button class="btn ghost" id="mp-cancel" style="width:100%;margin-top:2px">Cancel</button>
         </div>
@@ -842,6 +905,8 @@ export default function PulseExactApp({
           if (vData.status === "paid") {
             cleanupCheckout();
             renderPaidSuccess(vData, config);
+          } else if (vData.status === "failed") {
+            renderPaymentFailed(phone, totalAmt, config, checkoutRequestId, vData.message);
           } else {
             verifyBtn.disabled = false;
             verifyBtn.textContent = "Still pending. Tap to re-check";
@@ -852,20 +917,30 @@ export default function PulseExactApp({
         }
       });
 
-      let seconds = 60;
-      countdownTimer = setInterval(() => {
-        seconds--;
-        if (seconds === 45 && verifyBtn) {
-          verifyBtn.style.display = "inline-flex";
-        }
-        const timerEl = $("#mp-timer");
-        if (timerEl) timerEl.textContent = String(seconds);
-        if (seconds <= 0) {
-          renderPaymentFailed(phone, totalAmt, config, checkoutRequestId);
-        }
-      }, 1000);
+      const startedAtMs = Date.now();
+      const parsedExpiry = expiresAtIso ? new Date(expiresAtIso).getTime() : NaN;
+      const deadlineMs =
+        !isNaN(parsedExpiry) && parsedExpiry > startedAtMs
+          ? parsedExpiry
+          : startedAtMs + 5 * 60 * 1000;
+      let lastVerifyAtMs = 0;
 
       pollTimer = setInterval(async () => {
+        const now = Date.now();
+        const elapsedMs = now - startedAtMs;
+        if (elapsedMs >= 18_000 && verifyBtn) {
+          verifyBtn.style.display = "inline-flex";
+        }
+        if (now >= deadlineMs) {
+          renderPaymentFailed(
+            phone,
+            totalAmt,
+            config,
+            checkoutRequestId,
+            "M-Pesa payment timed out after 5 minutes. If money was deducted, tap Verify M-Pesa Status below, or retry again."
+          );
+          return;
+        }
         try {
           const sRes = await fetch(
             `/api/orders/status?checkoutRequestId=${encodeURIComponent(
@@ -878,7 +953,38 @@ export default function PulseExactApp({
             cleanupCheckout();
             renderPaidSuccess(sData, config);
           } else if (sData.status === "failed" || sData.status === "expired") {
-            renderPaymentFailed(phone, totalAmt, config, checkoutRequestId);
+            renderPaymentFailed(
+              phone,
+              totalAmt,
+              config,
+              checkoutRequestId,
+              sData.failureReason ||
+                (sData.status === "expired"
+                  ? "M-Pesa payment window timed out after 5 minutes. Please retry again."
+                  : undefined)
+            );
+          } else if (elapsedMs >= 20_000 && now - lastVerifyAtMs >= 12_000) {
+            lastVerifyAtMs = now;
+            const vRes = await fetch("/api/orders/verify-mpesa", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ checkoutRequestId }),
+            });
+            if (vRes.ok) {
+              const vData = await vRes.json();
+              if (vData.status === "paid") {
+                cleanupCheckout();
+                renderPaidSuccess(vData, config);
+              } else if (vData.status === "failed") {
+                renderPaymentFailed(
+                  phone,
+                  totalAmt,
+                  config,
+                  checkoutRequestId,
+                  vData.message
+                );
+              }
+            }
           }
         } catch {
           // ignore
@@ -1414,7 +1520,6 @@ export default function PulseExactApp({
               {cms.hero.announcementText}
             </a>
           )}
-          <span className="hero-eyebrow">{cms.hero.eyebrow}</span>
           <h1>
             {cms.hero.headlinePrefix}
             <span className="grad-text">{cms.hero.headlineHighlight}</span>
@@ -1485,13 +1590,26 @@ export default function PulseExactApp({
         {/* Events Discovery Grid */}
         <section id="events">
           <h2>What’s popping across Kenya</h2>
-          <div className="row" style={{ marginBottom: "10px" }}>
-            <select id="county-sel" aria-label="Filter by county" style={{ maxWidth: "220px" }}></select>
-            <select id="when-sel" aria-label="Filter by date" style={{ maxWidth: "200px" }}>
+          <div className="row" style={{ marginBottom: "10px", gap: "10px" }}>
+            <input
+              id="home-search"
+              type="search"
+              aria-label="Search artists, venues, or events"
+              placeholder="Search artists, venues, or towns…"
+              style={{ maxWidth: "260px" }}
+            />
+            <select id="county-sel" aria-label="Filter by county" style={{ maxWidth: "200px" }}></select>
+            <select id="when-sel" aria-label="Filter by date" style={{ maxWidth: "180px" }}>
               <option value="all">Any Date</option>
               <option value="today">Today</option>
               <option value="weekend">This Weekend</option>
               <option value="month">This Month</option>
+            </select>
+            <select id="sort-sel" aria-label="Sort events" style={{ maxWidth: "190px" }}>
+              <option value="featured">Sort: Featured</option>
+              <option value="selling_fast">Sort: Selling Fast</option>
+              <option value="soonest">Sort: Soonest Date</option>
+              <option value="lowest_price">Sort: Lowest Price</option>
             </select>
           </div>
           <div

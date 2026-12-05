@@ -21,6 +21,8 @@ import {
   Copy,
   Trash2,
   LogOut,
+  Bell,
+  Share2,
 } from "lucide-react";
 import { EVENT_CATEGORIES, KENYAN_COUNTIES } from "@/lib/events-data";
 import { formatKES, formatDate } from "@/lib/format";
@@ -29,6 +31,8 @@ interface DashboardTier {
   id?: string;
   name: string;
   price_kes: number;
+  compare_at_price_kes?: number | null;
+  badge_text?: string | null;
   capacity: number;
   sold: number;
   reserved: number;
@@ -59,6 +63,7 @@ interface DashboardEvent {
   poster_url?: string | null;
   promo_level: number;
   event_format?: "in_person" | "online" | "hybrid";
+  fee_mode?: "pass_to_buyer" | "absorb";
   event_config?: { promoVideoUrl?: string | null; backgroundVideoUrl?: string | null } | null;
   promo_video_url?: string | null;
   background_video_url?: string | null;
@@ -174,6 +179,14 @@ function OrganizerDashboardContent() {
   const [payouts, setPayouts] = useState<PayoutRow[]>([]);
   const [sponsorships, setSponsorships] = useState<SponsorshipRow[]>([]);
   const [netRevenueStat, setNetRevenueStat] = useState<number | null>(null);
+  const [funnelStats, setFunnelStats] = useState<{
+    paidOrders: number;
+    abandonedOrders: number;
+    abandonedKes: number;
+    recoveryNudgesSent: number;
+    waitlistLeads: number;
+    waitlistByEvent: Record<string, number>;
+  } | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createErr, setCreateErr] = useState("");
@@ -253,6 +266,9 @@ function OrganizerDashboardContent() {
           setSponsorships(data.sponsorships || []);
           if (typeof data.stats?.netRevenueKes === "number") {
             setNetRevenueStat(data.stats.netRevenueKes);
+          }
+          if (data.funnel) {
+            setFunnelStats(data.funnel);
           }
           if (evs.length > 0) {
             const firstId = evs[0].id;
@@ -342,6 +358,7 @@ function OrganizerDashboardContent() {
     setActionMsg("");
     setEditingEvent({
       ...ev,
+      fee_mode: ev.fee_mode === "absorb" ? "absorb" : "pass_to_buyer",
       promo_video_url:
         ev.promo_video_url || ev.event_config?.promoVideoUrl || "",
       background_video_url:
@@ -350,6 +367,8 @@ function OrganizerDashboardContent() {
     setEditTiers(
       (ev.ticket_tiers || []).map((t) => ({
         ...t,
+        compare_at_price_kes: t.compare_at_price_kes ?? null,
+        badge_text: t.badge_text ?? "",
         tier_type: t.tier_type || "general",
         tickets_per_unit: t.tickets_per_unit || 1,
         max_scans: t.max_scans || 1,
@@ -455,6 +474,7 @@ function OrganizerDashboardContent() {
           description: editingEvent.description,
           poster_url: editingEvent.poster_url || null,
           event_format: editingEvent.event_format || "in_person",
+          fee_mode: editingEvent.fee_mode || "pass_to_buyer",
           promo_video_url: editingEvent.promo_video_url || null,
           background_video_url: editingEvent.background_video_url || null,
           stream_url: editingEvent.stream_url || null,
@@ -563,6 +583,36 @@ function OrganizerDashboardContent() {
       body: JSON.stringify({ id, isActive }),
     });
     loadDashboard();
+  };
+
+  const handleNotifyWaitlist = async (ev: DashboardEvent) => {
+    setActionErr("");
+    setActionMsg("");
+    try {
+      const res = await fetch("/api/dashboard/waitlist-notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventId: ev.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not notify waitlist.");
+      setActionMsg(data.message || "Waitlist alerts dispatched.");
+    } catch (err) {
+      setActionErr(err instanceof Error ? err.message : "Waitlist notify failed.");
+    }
+  };
+
+  const handleCopyPromoBlast = (ev: DashboardEvent) => {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "https://ticketprom.co.ke";
+    const url = `${origin}/events/${ev.slug || ev.id}`;
+    const minP = Math.min(...(ev.ticket_tiers || [{ price_kes: 0 }]).map((t) => t.price_kes || 0));
+    const blast =
+      `🔥 ${ev.title} — ${formatDate(ev.starts_at)} at ${ev.venue}\n` +
+      `${minP > 0 ? `Passes from ${formatKES(minP)} via M-Pesa.` : "Free entry — limited passes."}\n` +
+      `Lock yours in before Early Bird closes: ${url}`;
+    navigator.clipboard?.writeText(blast).catch(() => {});
+    setActionMsg(`Copied WhatsApp promo blast for "${ev.title}"!`);
   };
 
   const handleBoostEvent = async (e: React.FormEvent) => {
@@ -677,19 +727,12 @@ function OrganizerDashboardContent() {
         </div>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
           <div>
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--ink)] bg-[var(--card)] border border-[var(--line)] px-3 py-1 rounded-full mb-2">
-              <span className="w-2 h-2 rounded-full bg-[#16a34a] animate-pulse" />
-              Organizer Hub
-            </div>
             <h1
               className="text-3xl sm:text-4xl font-extrabold tracking-tight"
               style={{ fontFamily: "'JetBrains Mono', monospace" }}
             >
               Ticket Sales &amp; Gate Check-In
             </h1>
-            <p className="text-sm text-[var(--mute)]">
-              Create events, track ticket sales, and check in guests at the gate.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -853,7 +896,61 @@ function OrganizerDashboardContent() {
             </div>
 
             {activeTab === "overview" && (
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+              <>
+                {funnelStats && (
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+                    <div className="panel !p-4">
+                      <span className="text-[10px] uppercase tracking-wider text-[var(--mute)]">
+                        M-Pesa Checkout Conversion
+                      </span>
+                      <div className="text-xl font-extrabold mt-1 font-mono text-[var(--b)]">
+                        {Math.round(
+                          (funnelStats.paidOrders /
+                            Math.max(1, funnelStats.paidOrders + funnelStats.abandonedOrders)) *
+                            100
+                        )}
+                        %
+                      </div>
+                      <div className="text-[11px] text-[var(--mute)]">
+                        {funnelStats.paidOrders} paid / {funnelStats.paidOrders + funnelStats.abandonedOrders} started
+                      </div>
+                    </div>
+                    <div className="panel !p-4">
+                      <span className="text-[10px] uppercase tracking-wider text-[var(--mute)]">
+                        Abandoned M-Pesa Volume
+                      </span>
+                      <div className="text-xl font-extrabold mt-1 font-mono text-[var(--a)]">
+                        {formatKES(funnelStats.abandonedKes)}
+                      </div>
+                      <div className="text-[11px] text-[var(--mute)]">
+                        {funnelStats.abandonedOrders} timed-out / cancelled
+                      </div>
+                    </div>
+                    <div className="panel !p-4">
+                      <span className="text-[10px] uppercase tracking-wider text-[var(--mute)]">
+                        Auto-Recovery Nudges
+                      </span>
+                      <div className="text-xl font-extrabold mt-1 font-mono">
+                        {funnelStats.recoveryNudgesSent}
+                      </div>
+                      <div className="text-[11px] text-[var(--mute)]">
+                        SMS sent to expired orders
+                      </div>
+                    </div>
+                    <div className="panel !p-4">
+                      <span className="text-[10px] uppercase tracking-wider text-[var(--mute)]">
+                        Sold-Out Waitlist Demand
+                      </span>
+                      <div className="text-xl font-extrabold mt-1 font-mono">
+                        {funnelStats.waitlistLeads}
+                      </div>
+                      <div className="text-[11px] text-[var(--mute)]">
+                        Fans waiting for drops
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
                 {/* Tier Capacity */}
                 <div className="panel lg:col-span-1">
                   <h3
@@ -1001,6 +1098,7 @@ function OrganizerDashboardContent() {
                   </div>
                 </div>
               </div>
+              </>
             )}
 
             {activeTab === "events" && (
@@ -1061,6 +1159,24 @@ function OrganizerDashboardContent() {
                         <Sparkles className="w-3.5 h-3.5" />
                         Boost ({ev.promo_level > 0 ? `Lv ${ev.promo_level}` : "Promote"})
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPromoBlast(ev)}
+                        className="btn ghost !text-xs !py-1.5 !px-3"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        Copy WhatsApp Blast
+                      </button>
+                      {(funnelStats?.waitlistByEvent?.[ev.id] || 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleNotifyWaitlist(ev)}
+                          className="btn ghost !text-xs !py-1.5 !px-3 !text-[var(--b)]"
+                        >
+                          <Bell className="w-3.5 h-3.5" />
+                          Alert Waitlist ({funnelStats?.waitlistByEvent?.[ev.id]})
+                        </button>
+                      )}
                       {ev.slug && (
                         <Link
                           href={`/events/${ev.slug}`}
@@ -1668,6 +1784,23 @@ function OrganizerDashboardContent() {
                   </select>
                 </div>
                 <div>
+                  <label className="block text-[var(--mute)] mb-1">
+                    Platform Fee Mode
+                  </label>
+                  <select
+                    value={editingEvent.fee_mode || "pass_to_buyer"}
+                    onChange={(e) =>
+                      setEditingEvent({
+                        ...editingEvent,
+                        fee_mode: e.target.value as "pass_to_buyer" | "absorb",
+                      })
+                    }
+                  >
+                    <option value="pass_to_buyer">Buyer Pays Fee (Transparent)</option>
+                    <option value="absorb">Absorb Fee (0% Buyer Fee)</option>
+                  </select>
+                </div>
+                <div>
                   <label className="block text-[var(--mute)] mb-1">Venue</label>
                   <input
                     required
@@ -1948,6 +2081,71 @@ function OrganizerDashboardContent() {
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div>
+                        <span className="text-[10px] text-[var(--mute)]">
+                          Anchor / Gate Price (KES, optional)
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="e.g. 3000"
+                          value={tier.compare_at_price_kes || ""}
+                          onChange={(e) => {
+                            const next = [...editTiers];
+                            next[idx] = {
+                              ...tier,
+                              compare_at_price_kes: e.target.value
+                                ? Number(e.target.value)
+                                : null,
+                            };
+                            setEditTiers(next);
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[var(--mute)]">
+                          Conversion Badge (optional)
+                        </span>
+                        <input
+                          type="text"
+                          maxLength={32}
+                          placeholder="e.g. Most Popular"
+                          value={tier.badge_text || ""}
+                          onChange={(e) => {
+                            const next = [...editTiers];
+                            next[idx] = {
+                              ...tier,
+                              badge_text: e.target.value,
+                            };
+                            setEditTiers(next);
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[var(--mute)]">
+                          Sales Deadline (Countdown)
+                        </span>
+                        <input
+                          type="datetime-local"
+                          value={
+                            tier.sales_end
+                              ? new Date(tier.sales_end).toISOString().slice(0, 16)
+                              : ""
+                          }
+                          onChange={(e) => {
+                            const next = [...editTiers];
+                            next[idx] = {
+                              ...tier,
+                              sales_end: e.target.value
+                                ? new Date(e.target.value).toISOString()
+                                : null,
+                            };
+                            setEditTiers(next);
+                          }}
+                        />
                       </div>
                     </div>
                   </div>

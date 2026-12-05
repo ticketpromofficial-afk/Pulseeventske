@@ -14,6 +14,7 @@ import { getAuthContext, logAudit } from "@/lib/auth";
 import { evaluatePromoCode } from "@/lib/promos";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
+  computeCheckoutTotals,
   priceCartItems,
   type EngineTierRecord,
   type RequestedCartItem,
@@ -159,16 +160,31 @@ export async function POST(req: NextRequest) {
 
     if (supabaseAdmin && allUuidTiers) {
       const tierIds = Array.from(new Set(requestedItems.map((i) => i.tierId)));
-      const { data: tierRows, error: tierFetchErr } = await supabaseAdmin
+      let { data: tierRows, error: tierFetchErr } = await supabaseAdmin
         .from("ticket_tiers")
         .select(
           `id, event_id, name, price_kes, capacity, sold, reserved,
            sales_start, sales_end, tier_type, tickets_per_unit,
            min_quantity, max_quantity, max_scans, valid_days, seating_zone,
            group_discount_min_qty, group_discount_pct,
-           events (id, title, status)`
+           events (id, title, status, fee_mode)`
         )
         .in("id", tierIds);
+
+      if (tierFetchErr && /column|does not exist/i.test(tierFetchErr.message || "")) {
+        const legacyRes = await supabaseAdmin
+          .from("ticket_tiers")
+          .select(
+            `id, event_id, name, price_kes, capacity, sold, reserved,
+             sales_start, sales_end, tier_type, tickets_per_unit,
+             min_quantity, max_quantity, max_scans, valid_days, seating_zone,
+             group_discount_min_qty, group_discount_pct,
+             events (id, title, status)`
+          )
+          .in("id", tierIds);
+        tierRows = legacyRes.data as typeof tierRows;
+        tierFetchErr = legacyRes.error;
+      }
 
       if (tierFetchErr || !tierRows || tierRows.length === 0) {
         return NextResponse.json(
@@ -178,13 +194,19 @@ export async function POST(req: NextRequest) {
       }
 
       const tierMap = new Map<string, EngineTierRecord>();
-      let targetEvent: { id: string; title: string; status: string } | null = null;
+      let targetEvent: {
+        id: string;
+        title: string;
+        status: string;
+        fee_mode?: string | null;
+      } | null = null;
 
       for (const row of tierRows) {
         const evData = (Array.isArray(row.events) ? row.events[0] : row.events) as {
           id: string;
           title: string;
           status: string;
+          fee_mode?: string | null;
         } | null;
 
         if (!evData || evData.status !== "published") {
@@ -232,11 +254,14 @@ export async function POST(req: NextRequest) {
 
       discountKes = pricing.groupDiscountKes + promoEval.discountKes;
       appliedPromoCode = promoEval.code;
-      const discountedSubtotal = promoEval.finalSubtotalKes;
-      const feePct = Number(cms.platform.serviceFeePct) || 0;
-      serviceFeeKes =
-        discountedSubtotal > 0 ? Math.round((discountedSubtotal * feePct) / 100) : 0;
-      resolvedAmount = discountedSubtotal + serviceFeeKes;
+      const totals = computeCheckoutTotals({
+        subtotalAfterGroupKes: pricing.subtotalAfterGroupKes,
+        promoDiscountKes: promoEval.discountKes,
+        serviceFeePct: Number(cms.platform.serviceFeePct) || 0,
+        feeMode: targetEvent?.fee_mode,
+      });
+      serviceFeeKes = totals.serviceFeeKes;
+      resolvedAmount = totals.buyerTotalKes;
 
       const reservePayload = pricedItems.map((p) => ({
         tier_id: p.tierId,
@@ -452,6 +477,7 @@ export async function POST(req: NextRequest) {
     }
 
     const checkoutRequestId = stkRes.CheckoutRequestID;
+    const expiresAtIso = new Date(Date.now() + 5 * 60 * 1000).toISOString();
     let dbOrderId = `ORD-${Date.now().toString(36).toUpperCase()}`;
 
     if (supabaseAdmin && isUuid(resolvedEventId) && isUuid(resolvedPrimaryTierId)) {
@@ -474,7 +500,7 @@ export async function POST(req: NextRequest) {
           phone: norm.phone,
           status: "pending",
           checkout_request_id: checkoutRequestId,
-          expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+          expires_at: expiresAtIso,
         })
         .select("id")
         .single();
@@ -591,6 +617,7 @@ export async function POST(req: NextRequest) {
       amount: resolvedAmount,
       discountKes,
       serviceFeeKes,
+      expiresAt: expiresAtIso,
       customerMessage:
         stkRes.CustomerMessage ||
         `Check your phone (${norm.phone}) and enter your M-Pesa PIN.`,

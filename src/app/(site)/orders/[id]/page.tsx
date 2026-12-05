@@ -3,7 +3,7 @@
 import { Suspense, use, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Check, Download, ExternalLink, Ticket as TicketIcon, Video } from "lucide-react";
+import { Check, Download, ExternalLink, Share2, Ticket as TicketIcon, Video } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import Footer from "@/components/ui/Footer";
 import BackButton from "@/components/ui/BackButton";
@@ -245,45 +245,72 @@ function OrderHubContent({ id }: { id: string }) {
                 </p>
               ) : (
                 <div className="space-y-3">
-                  {order.tickets.map((t, idx) => (
-                    <div
-                      key={t.code}
-                      className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-[var(--mute)]">
-                            #{idx + 1}
-                          </span>
-                          <span className="font-mono font-extrabold text-sm text-[var(--ink)]">
-                            {t.code}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                              t.status === "valid"
-                                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
-                                : t.status === "used"
-                                ? "bg-amber-500/15 text-amber-600 dark:text-amber-300"
-                                : "bg-red-500/15 text-red-600 dark:text-red-300"
-                            }`}
-                          >
-                            {t.status}
-                          </span>
+                  {order.tickets.map((t, idx) => {
+                    const origin =
+                      typeof window !== "undefined"
+                        ? window.location.origin
+                        : "https://ticketprom.co.ke";
+                    const passShareUrl = `${origin}/tickets/${t.code}?t=${encodeURIComponent(
+                      t.accessToken
+                    )}`;
+                    const waPassText = encodeURIComponent(
+                      `Here is your TicketProm pass for ${
+                        order.event?.title || "the event"
+                      } (${t.tierName}): ${passShareUrl}`
+                    );
+                    return (
+                      <div
+                        key={t.code}
+                        className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--line)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-[var(--mute)]">
+                              #{idx + 1}
+                            </span>
+                            <span className="font-mono font-extrabold text-sm text-[var(--ink)]">
+                              {t.code}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                t.status === "valid"
+                                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                                  : t.status === "used"
+                                  ? "bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                                  : "bg-red-500/15 text-red-600 dark:text-red-300"
+                              }`}
+                            >
+                              {t.status}
+                            </span>
+                          </div>
+                          <div className="text-xs text-[var(--mute)]">
+                            {t.tierName}
+                            {t.seatLabel ? ` • Seat ${t.seatLabel}` : ""}
+                            {t.maxScans > 1 ? ` • Scans: ${t.scansUsed}/${t.maxScans}` : ""}
+                          </div>
                         </div>
-                        <div className="text-xs text-[var(--mute)]">
-                          {t.tierName}
-                          {t.seatLabel ? ` • Seat ${t.seatLabel}` : ""}
-                          {t.maxScans > 1 ? ` • Scans: ${t.scansUsed}/${t.maxScans}` : ""}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {order.tickets.length > 1 && t.status === "valid" && (
+                            <a
+                              href={`https://wa.me/?text=${waPassText}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn-secondary text-xs whitespace-nowrap"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                              Send to Friend
+                            </a>
+                          )}
+                          <Link
+                            href={`/tickets/${t.code}?t=${encodeURIComponent(t.accessToken)}`}
+                            className="btn-primary text-xs whitespace-nowrap"
+                          >
+                            Open QR &amp; PDF →
+                          </Link>
                         </div>
                       </div>
-                      <Link
-                        href={`/tickets/${t.code}?t=${encodeURIComponent(t.accessToken)}`}
-                        className="btn-primary text-xs whitespace-nowrap"
-                      >
-                        Open QR &amp; PDF →
-                      </Link>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

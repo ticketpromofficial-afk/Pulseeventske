@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { orderStore } from "@/lib/mpesa";
+import { formatDarajaFailureMessage, orderStore } from "@/lib/mpesa";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { generateTicketId, hashTicket } from "@/lib/tickets";
 import { sendTicketSMS } from "@/lib/notifications";
@@ -198,6 +198,8 @@ export async function POST(req: NextRequest) {
       }
     } else {
       // 3. Payment Failed / Cancelled
+      const failureReason = formatDarajaFailureMessage(resultCode, resultDesc);
+
       if (supabaseAdmin) {
         await supabaseAdmin.rpc("release_reservation", {
           p_checkout_request_id: checkoutRequestId,
@@ -209,6 +211,8 @@ export async function POST(req: NextRequest) {
         orderStore.set(checkoutRequestId, {
           ...memOrder,
           status: "failed",
+          resultCode: String(resultCode),
+          failureReason,
         });
       }
 
@@ -216,7 +220,7 @@ export async function POST(req: NextRequest) {
         action: "order.payment_failed",
         entityType: "checkout_request",
         entityId: checkoutRequestId,
-        metadata: { resultCode, resultDesc },
+        metadata: { resultCode, resultDesc, failureReason },
         req,
       });
     }

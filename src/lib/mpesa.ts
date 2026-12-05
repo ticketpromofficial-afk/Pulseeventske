@@ -32,6 +32,20 @@ function getDarajaConfig() {
   } as const;
 }
 
+/**
+ * Resolves `BusinessShortCode` (Head Office / Store Number for BuyGoods) and `PartyB` (Till / PayBill).
+ * In Safaricom Daraja `CustomerBuyGoodsOnline`, `BusinessShortCode` + `Password` use the Store/HO number,
+ * while `PartyB` is the receiving Till number (`MPESA_SHORTCODE`).
+ */
+export function resolveDarajaShortcodes(cfg = getDarajaConfig()) {
+  const businessShortCode =
+    cfg.transactionType === "CustomerBuyGoodsOnline" && cfg.storeNumber
+      ? cfg.storeNumber
+      : cfg.shortcode;
+  const partyB = cfg.shortcode;
+  return { businessShortCode, partyB };
+}
+
 export function isDarajaConfigured(): boolean {
   const cfg = getDarajaConfig();
   return Boolean(
@@ -141,6 +155,8 @@ interface InMemoryOrder {
   affiliateCode?: string;
   status: "pending" | "paid" | "failed" | "expired";
   mpesaReceipt?: string;
+  failureReason?: string;
+  resultCode?: string;
   createdAt: number;
   tickets?: { code: string; hash: string }[];
 }
@@ -260,19 +276,15 @@ export async function initiateSTKPush(
   // If live credentials are available, invoke Safaricom Daraja
   if (isDarajaConfigured()) {
     const cfg = getDarajaConfig();
+    const { businessShortCode, partyB } = resolveDarajaShortcodes(cfg);
     const token = await getAccessToken();
     const timestamp = formatDarajaTimestamp();
     const password = Buffer.from(
-      `${cfg.shortcode}${cfg.passkey}${timestamp}`
+      `${businessShortCode}${cfg.passkey}${timestamp}`
     ).toString("base64");
 
-    const partyB =
-      cfg.transactionType === "CustomerBuyGoodsOnline" && cfg.storeNumber
-        ? cfg.storeNumber
-        : cfg.shortcode;
-
     const payload = {
-      BusinessShortCode: cfg.shortcode,
+      BusinessShortCode: businessShortCode,
       Password: password,
       Timestamp: timestamp,
       TransactionType: cfg.transactionType,
@@ -297,6 +309,13 @@ export async function initiateSTKPush(
 
     const data = await res.json();
     if (!res.ok || data.ResponseCode !== "0") {
+      console.error("[Daraja STK Push Error]", {
+        status: res.status,
+        responseCode: data?.ResponseCode,
+        errorCode: data?.errorCode,
+        errorMessage: data?.errorMessage,
+        responseDescription: data?.ResponseDescription,
+      });
       throw new Error(
         data.errorMessage || data.ResponseDescription || "M-Pesa STK Push rejected"
       );
@@ -331,6 +350,47 @@ export interface STKQueryResponse {
 }
 
 /**
+ * Maps Safaricom Daraja STK result codes & descriptions into clear buyer-facing error messages.
+ */
+export function formatDarajaFailureMessage(
+  resultCode?: string | number | null,
+  resultDesc?: string | null
+): string {
+  const code = String(resultCode ?? "").trim();
+  const desc = String(resultDesc ?? "").trim();
+  const lower = desc.toLowerCase();
+
+  if (code === "1032" || lower.includes("cancelled by user") || lower.includes("canceled by user")) {
+    return "M-Pesa prompt was cancelled on your phone.";
+  }
+  if (
+    code === "1037" ||
+    lower.includes("ds timeout") ||
+    lower.includes("cannot be reached") ||
+    lower.includes("timed out")
+  ) {
+    return "M-Pesa prompt timed out before your PIN was entered. Ensure your phone is unlocked with active signal.";
+  }
+  if (code === "2001" || lower.includes("initiator information is invalid") || lower.includes("wrong pin")) {
+    return "Incorrect M-Pesa PIN entered. Please check your PIN and retry again.";
+  }
+  if (code === "1" || lower.includes("balance is insufficient")) {
+    return "Insufficient M-Pesa balance to complete this payment.";
+  }
+  if (code === "1019" || code === "2006" || lower.includes("expired")) {
+    return "M-Pesa transaction expired or was declined.";
+  }
+  if (code === "1025" || code === "1036" || code === "9999") {
+    return "Safaricom could not reach your phone in time. Please retry again.";
+  }
+
+  if (desc && !/no description provided/i.test(desc)) {
+    return desc;
+  }
+  return "We apologize, we were unable to process your payment. Try again.";
+}
+
+/**
  * Queries Safaricom Daraja STK Push Query API as a fallback if callback is delayed.
  */
 export async function querySTKPush(
@@ -338,10 +398,11 @@ export async function querySTKPush(
 ): Promise<STKQueryResponse> {
   if (isDarajaConfigured()) {
     const cfg = getDarajaConfig();
+    const { businessShortCode } = resolveDarajaShortcodes(cfg);
     const token = await getAccessToken();
     const timestamp = formatDarajaTimestamp();
     const password = Buffer.from(
-      `${cfg.shortcode}${cfg.passkey}${timestamp}`
+      `${businessShortCode}${cfg.passkey}${timestamp}`
     ).toString("base64");
 
     const res = await fetch(`${cfg.baseUrl}/mpesa/stkpushquery/v1/query`, {
@@ -351,7 +412,7 @@ export async function querySTKPush(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        BusinessShortCode: cfg.shortcode,
+        BusinessShortCode: businessShortCode,
         Password: password,
         Timestamp: timestamp,
         CheckoutRequestID: checkoutRequestId,
@@ -360,27 +421,54 @@ export async function querySTKPush(
       signal: AbortSignal.timeout(15_000),
     });
 
-    const data = await res.json();
-    const code = String(data.ResultCode ?? "");
-    if (code === "0") {
+    let data: Record<string, unknown> = {};
+    try {
+      data = (await res.json()) as Record<string, unknown>;
+    } catch {
       return {
-        ResultCode: "0",
-        ResultDesc: data.ResultDesc || "Paid",
-        CheckoutRequestID: checkoutRequestId,
-        status: "paid",
-      };
-    }
-    if (data.errorCode === "500.001.1001" || code === "") {
-      return {
-        ResultCode: code || "PENDING",
-        ResultDesc: data.errorMessage || data.ResultDesc || "Still awaiting PIN",
+        ResultCode: "PENDING",
+        ResultDesc: "Awaiting Safaricom confirmation",
         CheckoutRequestID: checkoutRequestId,
         status: "pending",
       };
     }
+
+    const code = data.ResultCode !== undefined && data.ResultCode !== null
+      ? String(data.ResultCode).trim()
+      : "";
+    const resultDesc = typeof data.ResultDesc === "string" ? data.ResultDesc : "";
+    const errorCode = typeof data.errorCode === "string" ? data.errorCode : "";
+    const errorMessage = typeof data.errorMessage === "string" ? data.errorMessage : "";
+
+    if (code === "0") {
+      return {
+        ResultCode: "0",
+        ResultDesc: resultDesc || "Paid",
+        CheckoutRequestID: checkoutRequestId,
+        status: "paid",
+      };
+    }
+
+    // Daraja returns 500.001.1001, empty ResultCode, 4999 ("still under processing"),
+    // or non-2xx transient gateway/spike-arrest errors while user is still entering PIN.
+    if (
+      !res.ok ||
+      errorCode === "500.001.1001" ||
+      (errorCode && !code) ||
+      code === "" ||
+      code === "4999"
+    ) {
+      return {
+        ResultCode: code || "PENDING",
+        ResultDesc: errorMessage || resultDesc || "Still awaiting PIN",
+        CheckoutRequestID: checkoutRequestId,
+        status: "pending",
+      };
+    }
+
     return {
       ResultCode: code,
-      ResultDesc: data.ResultDesc || "Payment cancelled or failed",
+      ResultDesc: formatDarajaFailureMessage(code, resultDesc),
       CheckoutRequestID: checkoutRequestId,
       status: "failed",
     };
@@ -396,10 +484,20 @@ export async function querySTKPush(
       status: "paid",
     };
   }
+  if (mem?.status === "failed") {
+    return {
+      ResultCode: mem.resultCode || "1032",
+      ResultDesc:
+        mem.failureReason ||
+        formatDarajaFailureMessage(mem.resultCode || "1032", "Cancelled"),
+      CheckoutRequestID: checkoutRequestId,
+      status: "failed",
+    };
+  }
   return {
-    ResultCode: mem?.status === "failed" ? "1032" : "PENDING",
-    ResultDesc: mem?.status === "failed" ? "Cancelled" : "Awaiting PIN",
+    ResultCode: "PENDING",
+    ResultDesc: "Awaiting PIN",
     CheckoutRequestID: checkoutRequestId,
-    status: mem?.status === "failed" ? "failed" : "pending",
+    status: "pending",
   };
 }

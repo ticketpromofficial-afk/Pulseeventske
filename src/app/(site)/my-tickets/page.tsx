@@ -67,10 +67,7 @@ export default function MyTicketsPage() {
         </div>
         <div className="panel !p-6 sm:!p-8 overflow-hidden relative">
           <div className="kenya-ribbon absolute top-0 left-0 right-0" />
-          <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--ink)] bg-white/5 border border-[var(--line)] px-3 py-1 rounded-full mb-3 mt-2">
-            Pass Lookup
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-extrabold mb-2" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+          <h1 className="text-2xl sm:text-3xl font-extrabold mb-2 mt-2" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
             Find Your Tickets
           </h1>
           <p className="text-sm text-[var(--mute)] mb-6">

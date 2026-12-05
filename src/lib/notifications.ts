@@ -116,32 +116,18 @@ export function buildOrderEmailHtml(payload: OrderEmailPayload): string {
 }
 
 /**
- * Sends an instant ticket confirmation SMS via Africa's Talking API.
+ * Internal shared helper for dispatching an SMS via Africa's Talking or simulating in dev.
  */
-export async function sendTicketSMS(
-  payload: TicketNotificationPayload
+async function dispatchRawSMS(
+  phone: string,
+  message: string
 ): Promise<NotificationResult> {
-  const baseUrl = (
-    process.env.NEXT_PUBLIC_BASE_URL || "https://ticketprom.co.ke"
-  ).replace(/\/$/, "");
-  const passUrl =
-    payload.passUrl || `${baseUrl}${buildTicketPassPath(payload.ticketCode)}`;
-
-  const message =
-    `TICKETPROM: You're in! 🎟️\n` +
-    `Event: ${payload.eventTitle}\n` +
-    `Tier: ${payload.tierName}\n` +
-    `Ticket Code: ${payload.ticketCode}\n` +
-    `M-Pesa Receipt: ${payload.receiptNumber}\n` +
-    `Pass: ${passUrl}\n` +
-    `Present this code at the gate for check-in.`;
-
   if (AT_API_KEY && AT_USERNAME && AT_USERNAME !== "sandbox") {
     try {
       const endpoint = "https://api.africastalking.com/version1/messaging";
       const body = new URLSearchParams({
         username: AT_USERNAME,
-        to: payload.phone,
+        to: phone,
         message,
         from: AT_SENDER_ID,
       });
@@ -163,7 +149,7 @@ export async function sendTicketSMS(
         return {
           success: true,
           channel: "sms",
-          recipient: payload.phone,
+          recipient: phone,
           messageId: recipientData.messageId,
           simulated: false,
         };
@@ -171,7 +157,7 @@ export async function sendTicketSMS(
       return {
         success: false,
         channel: "sms",
-        recipient: payload.phone,
+        recipient: phone,
         error: recipientData?.status || "SMS dispatch failed",
       };
     } catch (err) {
@@ -179,20 +165,67 @@ export async function sendTicketSMS(
       return {
         success: false,
         channel: "sms",
-        recipient: payload.phone,
+        recipient: phone,
         error: err instanceof Error ? err.message : "SMS dispatch error",
       };
     }
   }
 
-  console.log(`[SMS SIMULATION to ${payload.phone}]:\n${message}`);
+  console.log(`[SMS SIMULATION to ${phone}]:\n${message}`);
   return {
     success: true,
     channel: "sms",
-    recipient: payload.phone,
+    recipient: phone,
     messageId: `SIM-SMS-${Date.now()}`,
     simulated: true,
   };
+}
+
+/**
+ * Sends an instant ticket confirmation SMS via Africa's Talking API.
+ */
+export async function sendTicketSMS(
+  payload: TicketNotificationPayload
+): Promise<NotificationResult> {
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_BASE_URL || "https://ticketprom.co.ke"
+  ).replace(/\/$/, "");
+  const passUrl =
+    payload.passUrl || `${baseUrl}${buildTicketPassPath(payload.ticketCode)}`;
+
+  const message =
+    `TICKETPROM: You're in! 🎟️\n` +
+    `Event: ${payload.eventTitle}\n` +
+    `Tier: ${payload.tierName}\n` +
+    `Ticket Code: ${payload.ticketCode}\n` +
+    `M-Pesa Receipt: ${payload.receiptNumber}\n` +
+    `Pass: ${passUrl}\n` +
+    `Present this code at the gate for check-in.`;
+
+  return dispatchRawSMS(payload.phone, message);
+}
+
+/**
+ * Sends an urgent FOMO SMS alert to waitlisted buyers when tickets open up.
+ */
+export async function sendWaitlistAlertSMS(params: {
+  phone: string;
+  eventTitle: string;
+  tierName?: string | null;
+  bookingUrl: string;
+  availableCount?: number;
+}): Promise<NotificationResult> {
+  const tierPart = params.tierName ? ` (${params.tierName})` : "";
+  const countPart =
+    typeof params.availableCount === "number" && params.availableCount > 0
+      ? `Only ${params.availableCount} pass${params.availableCount === 1 ? "" : "es"} just opened.`
+      : "Passes just opened.";
+
+  const message =
+    `TICKETPROM ALERT: ${params.eventTitle}${tierPart} — ${countPart}\n` +
+    `Lock yours in now before they sell out again: ${params.bookingUrl}`;
+
+  return dispatchRawSMS(params.phone, message);
 }
 
 /**

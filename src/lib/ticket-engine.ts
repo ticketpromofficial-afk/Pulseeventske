@@ -1,6 +1,7 @@
 import { generateTicketId, hashTicket } from "@/lib/tickets";
 
 export type EventFormat = "in_person" | "online" | "hybrid";
+export type FeeMode = "pass_to_buyer" | "absorb";
 export type TierType =
   | "general"
   | "vip"
@@ -16,6 +17,8 @@ export interface EngineTierRecord {
   event_id: string;
   name: string;
   price_kes: number;
+  compare_at_price_kes?: number | null;
+  badge_text?: string | null;
   capacity: number;
   sold: number;
   reserved: number;
@@ -257,4 +260,129 @@ export function buildTicketEntitlements(
   }
 
   return rows;
+}
+
+export interface CheckoutTotals {
+  discountedSubtotalKes: number;
+  serviceFeeKes: number;
+  buyerTotalKes: number;
+  organizerEstimatedFeeKes: number;
+  feeMode: FeeMode;
+}
+
+/**
+ * Computes exact buyer total and service fee with zero-surprise consistency
+ * between frontend checkout preview and backend M-Pesa STK Push amount.
+ */
+export function computeCheckoutTotals(params: {
+  subtotalAfterGroupKes: number;
+  promoDiscountKes: number;
+  serviceFeePct: number;
+  feeMode?: FeeMode | string | null;
+}): CheckoutTotals {
+  const mode: FeeMode =
+    params.feeMode === "absorb" ? "absorb" : "pass_to_buyer";
+  const discountedSubtotalKes = Math.max(
+    0,
+    Math.round(params.subtotalAfterGroupKes) -
+      Math.max(0, Math.round(params.promoDiscountKes))
+  );
+  const pct = Math.max(0, Number(params.serviceFeePct) || 0);
+  const computedFee =
+    discountedSubtotalKes > 0 && pct > 0
+      ? Math.round((discountedSubtotalKes * pct) / 100)
+      : 0;
+
+  if (mode === "absorb") {
+    return {
+      discountedSubtotalKes,
+      serviceFeeKes: 0,
+      buyerTotalKes: discountedSubtotalKes,
+      organizerEstimatedFeeKes: computedFee,
+      feeMode: "absorb",
+    };
+  }
+
+  return {
+    discountedSubtotalKes,
+    serviceFeeKes: computedFee,
+    buyerTotalKes: discountedSubtotalKes + computedFee,
+    organizerEstimatedFeeKes: computedFee,
+    feeMode: "pass_to_buyer",
+  };
+}
+
+export interface GroupDiscountNudge {
+  minQty: number;
+  discountPct: number;
+  remainingToUnlock: number;
+  estimatedSavingsKes: number;
+}
+
+/**
+ * Computes a loss-aversion upsell nudge when a buyer is close to unlocking a group discount.
+ */
+export function getGroupDiscountNudge(params: {
+  unitPriceKes: number;
+  currentQty: number;
+  groupDiscountMinQty?: number | null;
+  groupDiscountPct?: number | null;
+  availableStock?: number;
+}): GroupDiscountNudge | null {
+  const minQty = Math.round(Number(params.groupDiscountMinQty) || 0);
+  const discountPct = Math.min(90, Math.round(Number(params.groupDiscountPct) || 0));
+  const qty = Math.max(0, Math.round(Number(params.currentQty) || 0));
+  const price = Math.max(0, Math.round(Number(params.unitPriceKes) || 0));
+
+  if (minQty < 2 || discountPct <= 0 || price <= 0 || qty >= minQty) {
+    return null;
+  }
+
+  if (typeof params.availableStock === "number" && params.availableStock < minQty) {
+    return null;
+  }
+
+  const remainingToUnlock = minQty - qty;
+  const estimatedSavingsKes = Math.round((price * minQty * discountPct) / 100);
+  return {
+    minQty,
+    discountPct,
+    remainingToUnlock,
+    estimatedSavingsKes,
+  };
+}
+
+export interface TierUrgencyMetrics {
+  remaining: number;
+  capacity: number;
+  soldPct: number;
+  isSoldOut: boolean;
+  isLowStock: boolean;
+  isFillingFast: boolean;
+}
+
+/**
+ * Computes normalized scarcity and social-proof fill metrics for a tier.
+ */
+export function computeTierUrgency(params: {
+  remaining: number;
+  capacity?: number;
+  sold?: number;
+}): TierUrgencyMetrics {
+  const remaining = Math.max(0, Math.round(Number(params.remaining) || 0));
+  const sold = Math.max(0, Math.round(Number(params.sold) || 0));
+  const capacity = Math.max(remaining + sold, Math.round(Number(params.capacity) || 0));
+  const soldPct =
+    capacity > 0
+      ? Math.min(100, Math.max(0, Math.round(((capacity - remaining) / capacity) * 100)))
+      : 0;
+
+  return {
+    remaining,
+    capacity,
+    soldPct,
+    isSoldOut: remaining <= 0,
+    isLowStock: remaining > 0 && remaining <= 15,
+    isFillingFast: remaining > 0 && (soldPct >= 65 || remaining <= 20),
+  };
 }

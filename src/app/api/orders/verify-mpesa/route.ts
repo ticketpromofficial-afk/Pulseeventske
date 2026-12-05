@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { querySTKPush, orderStore } from "@/lib/mpesa";
+import { formatDarajaFailureMessage, querySTKPush, orderStore } from "@/lib/mpesa";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { createOrderAccessToken, createTicketAccessToken } from "@/lib/tickets";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -117,15 +117,53 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      if (qRes.status === "failed" && existing) {
+      if (
+        qRes.status === "failed" &&
+        existing &&
+        qRes.ResultCode &&
+        qRes.ResultCode !== "PENDING" &&
+        qRes.ResultCode !== "4999"
+      ) {
+        const failureReason = formatDarajaFailureMessage(
+          qRes.ResultCode,
+          qRes.ResultDesc
+        );
         await supabaseAdmin.rpc("release_reservation", {
           p_checkout_request_id: checkoutRequestId,
+        });
+        const memOrder = orderStore.get(checkoutRequestId);
+        if (memOrder) {
+          orderStore.set(checkoutRequestId, {
+            ...memOrder,
+            status: "failed",
+            resultCode: qRes.ResultCode,
+            failureReason,
+          });
+        }
+        await logAudit({
+          actorEmail: existing.phone,
+          action: "order.payment_failed",
+          entityType: "checkout_request",
+          entityId: checkoutRequestId,
+          metadata: {
+            resultCode: qRes.ResultCode,
+            resultDesc: qRes.ResultDesc,
+            failureReason,
+          },
+          req,
+        });
+        return NextResponse.json({
+          success: true,
+          status: "failed",
+          resultCode: qRes.ResultCode,
+          message: failureReason,
         });
       }
 
       return NextResponse.json({
         success: true,
         status: qRes.status,
+        resultCode: qRes.ResultCode,
         message: qRes.ResultDesc,
       });
     }
@@ -135,6 +173,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       status: mem?.status || "pending",
+      resultCode: mem?.resultCode,
+      message: mem?.failureReason,
       mpesaReceipt: mem?.mpesaReceipt,
       tickets: (mem?.tickets || []).map((t) => ({
         code: t.code,

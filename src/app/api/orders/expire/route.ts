@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireRole, logAudit } from "@/lib/auth";
 import { issueTicketsForPaidOrder } from "@/lib/order-settlement";
 import { retryFailedNotifications, sendTicketSMS } from "@/lib/notifications";
+import { dispatchWaitlistAlerts } from "@/lib/waitlist";
 import { getSiteCms } from "@/lib/cms";
 
 export async function POST(req: NextRequest) {
@@ -103,6 +104,13 @@ export async function POST(req: NextRequest) {
 
     const notificationsRetried = await retryFailedNotifications();
 
+    // 2b. Notify waitlisted fans whenever stale pending orders release tickets back to inventory
+    let waitlistNotified = 0;
+    if (supabaseAdmin && expiredCount > 0) {
+      const wlRes = await dispatchWaitlistAlerts({ limitPerRun: 20 });
+      waitlistNotified = wlRes.notifiedCount;
+    }
+
     // 3. Abandoned Checkout Recovery Nudges (at most 1 message per expired order)
     let recoverySent = 0;
     if (supabaseAdmin) {
@@ -158,24 +166,32 @@ export async function POST(req: NextRequest) {
       expiredCount > 0 ||
       reconciledCount > 0 ||
       notificationsRetried > 0 ||
-      recoverySent > 0
+      recoverySent > 0 ||
+      waitlistNotified > 0
     ) {
       await logAudit({
         actorEmail: "system_cron",
         action: "orders.maintenance_sweep",
         entityType: "order",
-        metadata: { expiredCount, reconciledCount, notificationsRetried, recoverySent },
+        metadata: {
+          expiredCount,
+          reconciledCount,
+          notificationsRetried,
+          recoverySent,
+          waitlistNotified,
+        },
         req,
       });
     }
 
     return NextResponse.json({
       success: true,
-      message: `Reconciled ${reconciledCount}, expired ${expiredCount} stale orders, retried ${notificationsRetried} notifications, sent ${recoverySent} recovery nudges.`,
+      message: `Reconciled ${reconciledCount}, expired ${expiredCount} stale orders, retried ${notificationsRetried} notifications, sent ${recoverySent} recovery nudges, alerted ${waitlistNotified} waitlist leads.`,
       reconciledCount,
       expiredCount,
       notificationsRetried,
       recoverySent,
+      waitlistNotified,
     });
   } catch (error) {
     console.error("Stale order expiration error:", error);

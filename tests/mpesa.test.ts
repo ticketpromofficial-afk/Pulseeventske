@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
+  formatDarajaFailureMessage,
   formatDarajaTimestamp,
   getMpesaConfigStatus,
   initiateSTKPush,
   normalizeKenyanPhone,
+  querySTKPush,
+  resolveDarajaShortcodes,
   resolveMpesaCallbackUrl,
 } from "../src/lib/mpesa";
 
@@ -55,7 +58,23 @@ describe("Daraja STK Push configuration & payload", () => {
     expect(formatDarajaTimestamp(utcMidnight)).toBe("20261205030000");
   });
 
-  test("initiateSTKPush sends CustomerBuyGoodsOnline with SHORTCODE + STORE_NUMBER and caches OAuth token", async () => {
+  test("resolveDarajaShortcodes maps Head Office Store Number to BusinessShortCode and Till to PartyB for BuyGoods", () => {
+    process.env.MPESA_SHORTCODE = "4775224";
+    process.env.MPESA_STORE_NUMBER = "4784863";
+    process.env.MPESA_TRANSACTION_TYPE = "CustomerBuyGoodsOnline";
+    expect(resolveDarajaShortcodes()).toEqual({
+      businessShortCode: "4784863",
+      partyB: "4775224",
+    });
+
+    process.env.MPESA_TRANSACTION_TYPE = "CustomerPayBillOnline";
+    expect(resolveDarajaShortcodes()).toEqual({
+      businessShortCode: "4775224",
+      partyB: "4775224",
+    });
+  });
+
+  test("initiateSTKPush and querySTKPush send Head Office BusinessShortCode (4784863) and Till PartyB (4775224) and cache OAuth token", async () => {
     process.env.MPESA_ENV = "production";
     process.env.MPESA_CONSUMER_KEY = "live_key_abc";
     process.env.MPESA_CONSUMER_SECRET = "live_sec_xyz";
@@ -86,9 +105,12 @@ describe("Daraja STK Push configuration & payload", () => {
       }
       if (url.includes("/mpesa/stkpush/v1/processrequest")) {
         const body = JSON.parse(String(init?.body || "{}"));
-        expect(body.BusinessShortCode).toBe("4775224");
-        expect(body.PartyB).toBe("4784863");
+        expect(body.BusinessShortCode).toBe("4784863");
+        expect(body.PartyB).toBe("4775224");
         expect(body.TransactionType).toBe("CustomerBuyGoodsOnline");
+        expect(
+          Buffer.from(body.Password, "base64").toString("utf8")
+        ).toMatch(/^4784863live_passkey_123\d{14}$/);
         expect(body.PartyA).toBe("254712345678");
         expect(body.PhoneNumber).toBe("254712345678");
         expect(body.Amount).toBe(1500);
@@ -102,6 +124,21 @@ describe("Daraja STK Push configuration & payload", () => {
             ResponseCode: "0",
             ResponseDescription: "Success",
             CustomerMessage: "Success",
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/mpesa/stkpushquery/v1/query")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        expect(body.BusinessShortCode).toBe("4784863");
+        expect(
+          Buffer.from(body.Password, "base64").toString("utf8")
+        ).toMatch(/^4784863live_passkey_123\d{14}$/);
+        expect(body.CheckoutRequestID).toBe("ws_CO_live_1");
+        return new Response(
+          JSON.stringify({
+            ResultCode: "0",
+            ResultDesc: "The service request is processed successfully.",
           }),
           { status: 200 }
         );
@@ -125,13 +162,73 @@ describe("Daraja STK Push configuration & payload", () => {
       callbackUrl,
     });
 
+    const queryResult = await querySTKPush("ws_CO_live_1");
+    expect(queryResult.status).toBe("paid");
+
     const oauthCalls = fetchMock.mock.calls.filter(([u]) =>
       String(u).includes("/oauth/v1/generate")
     );
     const stkCalls = fetchMock.mock.calls.filter(([u]) =>
       String(u).includes("/mpesa/stkpush/v1/processrequest")
     );
+    const queryCalls = fetchMock.mock.calls.filter(([u]) =>
+      String(u).includes("/mpesa/stkpushquery/v1/query")
+    );
     expect(oauthCalls).toHaveLength(1);
     expect(stkCalls).toHaveLength(2);
+    expect(queryCalls).toHaveLength(1);
+  });
+
+  test("querySTKPush treats 4999 and transient gateway errors as pending and maps 1032/1037/2001/1 failures accurately", async () => {
+    process.env.MPESA_ENV = "production";
+    process.env.MPESA_CONSUMER_KEY = "live_key_abc";
+    process.env.MPESA_CONSUMER_SECRET = "live_sec_xyz";
+    process.env.MPESA_PASSKEY = "live_passkey_123";
+    process.env.MPESA_SHORTCODE = "4775224";
+
+    const responses: Array<Response> = [
+      new Response(JSON.stringify({ access_token: "tok_1", expires_in: "3599" }), { status: 200 }),
+      // 4999 still processing -> must NOT abort prematurely
+      new Response(JSON.stringify({ ResultCode: "4999", ResultDesc: "The transaction is still under processing" }), { status: 200 }),
+      // Gateway rate-limit / non-2xx -> must stay pending
+      new Response(JSON.stringify({ errorCode: "500.003.02", errorMessage: "Spike arrest" }), { status: 429 }),
+      // 1032 Cancelled by user
+      new Response(JSON.stringify({ ResultCode: "1032", ResultDesc: "Request cancelled by user" }), { status: 200 }),
+      // 1037 DS timeout
+      new Response(JSON.stringify({ ResultCode: "1037", ResultDesc: "DS timeout user cannot be reached" }), { status: 200 }),
+      // 2001 Wrong PIN
+      new Response(JSON.stringify({ ResultCode: "2001", ResultDesc: "The initiator information is invalid." }), { status: 200 }),
+      // 1 Insufficient balance
+      new Response(JSON.stringify({ ResultCode: "1", ResultDesc: "The balance is insufficient for the transaction." }), { status: 200 }),
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => responses.shift() || new Response("{}", { status: 500 }))
+    );
+
+    const r4999 = await querySTKPush("ws_CO_1");
+    expect(r4999.status).toBe("pending");
+
+    const rRateLimit = await querySTKPush("ws_CO_1");
+    expect(rRateLimit.status).toBe("pending");
+
+    const rCancelled = await querySTKPush("ws_CO_1");
+    expect(rCancelled.status).toBe("failed");
+    expect(rCancelled.ResultDesc).toContain("cancelled");
+
+    const rTimeout = await querySTKPush("ws_CO_1");
+    expect(rTimeout.status).toBe("failed");
+    expect(rTimeout.ResultDesc).toContain("timed out");
+
+    const rWrongPin = await querySTKPush("ws_CO_1");
+    expect(rWrongPin.status).toBe("failed");
+    expect(rWrongPin.ResultDesc).toContain("Incorrect M-Pesa PIN");
+
+    const rLowBal = await querySTKPush("ws_CO_1");
+    expect(rLowBal.status).toBe("failed");
+    expect(rLowBal.ResultDesc).toContain("Insufficient M-Pesa balance");
+
+    expect(formatDarajaFailureMessage("1032", "Request cancelled by user")).toContain("cancelled");
   });
 });

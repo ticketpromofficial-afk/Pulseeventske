@@ -17,25 +17,44 @@ export async function GET() {
   const cms = await getSiteCms();
   const feePct = Number(cms.platform.serviceFeePct) || 0;
 
-  let eventsQuery = supabaseAdmin
-    .from("events")
-    .select(
-      `id, slug, title, status, category, description, venue, county, starts_at, ends_at,
-       poster_url, promo_level, promo_until, event_format, event_config, stream_url, gate_instructions, rejection_reason,
-       ticket_tiers(id, name, price_kes, capacity, sold, reserved, perks, sales_start, sales_end, tier_type, tickets_per_unit, max_scans, seating_zone, group_discount_min_qty, group_discount_pct)`
-    )
-    .order("starts_at", { ascending: true });
+  const DASHBOARD_EVENT_SELECT = `id, slug, title, status, category, description, venue, county, starts_at, ends_at,
+       poster_url, promo_level, promo_until, event_format, fee_mode, event_config, stream_url, gate_instructions, rejection_reason,
+       ticket_tiers(id, name, price_kes, compare_at_price_kes, badge_text, capacity, sold, reserved, perks, sales_start, sales_end, tier_type, tickets_per_unit, max_scans, seating_zone, group_discount_min_qty, group_discount_pct)`;
 
-  if (!isAdmin) {
-    eventsQuery = eventsQuery.eq("organizer_id", guard.auth.user.id);
+  const LEGACY_DASHBOARD_EVENT_SELECT = `id, slug, title, status, category, description, venue, county, starts_at, ends_at,
+       poster_url, promo_level, promo_until, event_format, event_config, stream_url, gate_instructions, rejection_reason,
+       ticket_tiers(id, name, price_kes, capacity, sold, reserved, perks, sales_start, sales_end, tier_type, tickets_per_unit, max_scans, seating_zone, group_discount_min_qty, group_discount_pct)`;
+
+  const buildEventsQuery = (selectClause: string) => {
+    let q = supabaseAdmin!
+      .from("events")
+      .select(selectClause)
+      .order("starts_at", { ascending: true });
+    if (!isAdmin) {
+      q = q.eq("organizer_id", guard.auth.user.id);
+    }
+    return q;
+  };
+
+  interface DashboardEventRow {
+    id: string;
+    title: string;
+    promo_level?: number | null;
+    [key: string]: unknown;
   }
 
-  const { data: events, error: evErr } = await eventsQuery;
+  let { data: rawEvents, error: evErr } = await buildEventsQuery(DASHBOARD_EVENT_SELECT);
+  if (evErr && /column|does not exist/i.test(evErr.message || "")) {
+    const legacyRes = await buildEventsQuery(LEGACY_DASHBOARD_EVENT_SELECT);
+    rawEvents = legacyRes.data;
+    evErr = legacyRes.error;
+  }
   if (evErr) {
     return NextResponse.json({ error: evErr.message }, { status: 500 });
   }
 
-  const eventIds = (events || []).map((e) => e.id);
+  const events = (rawEvents || []) as unknown as DashboardEventRow[];
+  const eventIds = events.map((e) => e.id);
   if (eventIds.length === 0) {
     return NextResponse.json({
       success: true,
@@ -61,13 +80,14 @@ export async function GET() {
 
   const [
     ticketsRes,
-    paidOrdersRes,
+    allOrdersRes,
     promosRes,
     affRes,
     staffRes,
     scansRes,
     payoutsRes,
     sponsorsRes,
+    waitlistRes,
   ] = await Promise.all([
     supabaseAdmin
       .from("tickets")
@@ -82,9 +102,8 @@ export async function GET() {
       .limit(500),
     supabaseAdmin
       .from("orders")
-      .select("id, event_id, amount_kes, service_fee_kes, status")
+      .select("id, event_id, amount_kes, service_fee_kes, status, recovery_sent_at")
       .in("event_id", eventIds)
-      .eq("status", "paid")
       .eq("order_type", "ticket"),
     supabaseAdmin
       .from("promo_codes")
@@ -123,10 +142,19 @@ export async function GET() {
           .select("*")
           .eq("organizer_id", guard.auth.user.id)
           .order("created_at", { ascending: false }),
+    supabaseAdmin
+      .from("event_waitlist")
+      .select("id, event_id")
+      .in("event_id", eventIds),
   ]);
 
   const tickets = ticketsRes.data || [];
-  const paidOrders = paidOrdersRes.data || [];
+  const allTicketOrders = allOrdersRes.data || [];
+  const paidOrders = allTicketOrders.filter((o) => o.status === "paid");
+  const abandonedOrders = allTicketOrders.filter(
+    (o) => o.status === "expired" || o.status === "failed"
+  );
+  const waitlistRows = waitlistRes.data || [];
   const payouts = payoutsRes.data || [];
 
   const attendees = tickets.map((t) => {
@@ -210,6 +238,17 @@ export async function GET() {
       totalSold: nonVoidCount,
       checkedInCount: attendees.filter((a) => a.status === "used" || a.scansUsed > 0).length,
       activePromos: (events || []).filter((e) => Number(e.promo_level) > 0).length,
+    },
+    funnel: {
+      paidOrders: paidOrders.length,
+      abandonedOrders: abandonedOrders.length,
+      abandonedKes: abandonedOrders.reduce((s, o) => s + Number(o.amount_kes || 0), 0),
+      recoveryNudgesSent: allTicketOrders.filter((o) => Boolean(o.recovery_sent_at)).length,
+      waitlistLeads: waitlistRows.length,
+      waitlistByEvent: waitlistRows.reduce<Record<string, number>>((acc, w) => {
+        acc[w.event_id] = (acc[w.event_id] || 0) + 1;
+        return acc;
+      }, {}),
     },
   });
 }

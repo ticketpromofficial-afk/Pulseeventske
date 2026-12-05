@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireRole, logAudit } from "@/lib/auth";
 import { sanitizeUrl } from "@/lib/sanitize";
+import { dispatchWaitlistAlerts } from "@/lib/waitlist";
 
 export async function PATCH(
   req: NextRequest,
@@ -46,6 +47,7 @@ export async function PATCH(
     "poster_url",
     "theme_hue",
     "event_format",
+    "fee_mode",
     "stream_url",
     "event_config",
     "highlights",
@@ -87,6 +89,9 @@ export async function PATCH(
     if (body.featured_override !== undefined) {
       updateFields.featured_override = Boolean(body.featured_override);
     }
+    if (body.organizer_verified !== undefined) {
+      updateFields.organizer_verified = Boolean(body.organizer_verified);
+    }
     if (body.rejection_reason !== undefined) {
       updateFields.rejection_reason = body.rejection_reason;
     }
@@ -104,11 +109,20 @@ export async function PATCH(
   }
 
   // Upsert tiers if provided
+  let capacityIncreased = false;
   if (Array.isArray(body.tiers)) {
+    const { data: prevTiers } = await supabaseAdmin
+      .from("ticket_tiers")
+      .select("id, capacity")
+      .eq("event_id", id);
+    const prevCapById = new Map((prevTiers || []).map((pt) => [pt.id, Number(pt.capacity || 0)]));
+
     for (const t of body.tiers as Array<{
       id?: string;
       name: string;
       price_kes: number;
+      compare_at_price_kes?: number | null;
+      badge_text?: string | null;
       capacity: number;
       perks?: string[];
       sales_start?: string | null;
@@ -122,10 +136,17 @@ export async function PATCH(
       group_discount_min_qty?: number | null;
       group_discount_pct?: number;
     }>) {
-      const tierPayload = {
+      const cap = Math.max(1, Math.round(Number(t.capacity) || 1));
+      if (t.id && cap > (prevCapById.get(t.id) || 0)) {
+        capacityIncreased = true;
+      } else if (!t.id) {
+        capacityIncreased = true;
+      }
+
+      const tierPayload: Record<string, unknown> = {
         name: String(t.name || "Tier").slice(0, 60),
         price_kes: Math.max(0, Math.round(Number(t.price_kes) || 0)),
-        capacity: Math.max(1, Math.round(Number(t.capacity) || 1)),
+        capacity: cap,
         perks: Array.isArray(t.perks) ? t.perks : [],
         sales_start: t.sales_start || null,
         sales_end: t.sales_end || null,
@@ -143,6 +164,17 @@ export async function PATCH(
           Math.min(90, Math.round(Number(t.group_discount_pct) || 0))
         ),
       };
+      if (t.compare_at_price_kes !== undefined) {
+        tierPayload.compare_at_price_kes =
+          t.compare_at_price_kes !== null && Number(t.compare_at_price_kes) > 0
+            ? Math.round(Number(t.compare_at_price_kes))
+            : null;
+      }
+      if (t.badge_text !== undefined) {
+        tierPayload.badge_text = t.badge_text
+          ? String(t.badge_text).trim().slice(0, 32)
+          : null;
+      }
 
       if (t.id) {
         await supabaseAdmin
@@ -159,6 +191,10 @@ export async function PATCH(
         });
       }
     }
+  }
+
+  if (capacityIncreased && updated.status === "published") {
+    dispatchWaitlistAlerts({ eventId: id, limitPerRun: 25 }).catch(() => {});
   }
 
   if (Array.isArray(body.deleteTierIds) && body.deleteTierIds.length > 0) {

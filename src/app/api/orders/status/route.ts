@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { orderStore } from "@/lib/mpesa";
+import { formatDarajaFailureMessage, orderStore } from "@/lib/mpesa";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { createOrderAccessToken, createTicketAccessToken } from "@/lib/tickets";
 
@@ -39,6 +39,9 @@ export async function GET(req: NextRequest) {
 
       if (!dbErr && dbOrder) {
         let tickets: { code: string; accessToken: string }[] = [];
+        let failureReason: string | undefined;
+        let resultCode: string | undefined;
+
         if (dbOrder.status === "paid") {
           const { data: dbTickets } = await supabaseAdmin
             .from("tickets")
@@ -49,6 +52,31 @@ export async function GET(req: NextRequest) {
               code: t.code,
               accessToken: createTicketAccessToken(t.code),
             }));
+          }
+        } else if (dbOrder.status === "failed" || dbOrder.status === "expired") {
+          const mem = dbOrder.checkout_request_id
+            ? orderStore.get(dbOrder.checkout_request_id)
+            : undefined;
+          if (mem?.failureReason) {
+            failureReason = mem.failureReason;
+            resultCode = mem.resultCode;
+          } else if (dbOrder.status === "expired") {
+            resultCode = "1037";
+            failureReason =
+              "M-Pesa payment window timed out after 5 minutes. Please retry again.";
+          } else if (dbOrder.checkout_request_id) {
+            const { data: pe } = await supabaseAdmin
+              .from("payment_events")
+              .select("payload")
+              .eq("checkout_request_id", dbOrder.checkout_request_id)
+              .order("received_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+            const stk = (pe?.payload as { Body?: { stkCallback?: { ResultCode?: unknown; ResultDesc?: string } }; ResultCode?: unknown; ResultDesc?: string } | null)?.Body?.stkCallback || (pe?.payload as { ResultCode?: unknown; ResultDesc?: string } | null);
+            if (stk && stk.ResultCode !== undefined && Number(stk.ResultCode) !== 0) {
+              resultCode = String(stk.ResultCode);
+              failureReason = formatDarajaFailureMessage(resultCode, stk.ResultDesc);
+            }
           }
         }
 
@@ -63,6 +91,8 @@ export async function GET(req: NextRequest) {
           phone: dbOrder.phone,
           tickets,
           expiresAt: dbOrder.expires_at,
+          resultCode,
+          failureReason,
         });
       }
     }
@@ -83,6 +113,8 @@ export async function GET(req: NextRequest) {
         mpesaReceipt: memOrder.mpesaReceipt,
         amount: memOrder.amount,
         phone: memOrder.phone,
+        resultCode: memOrder.resultCode,
+        failureReason: memOrder.failureReason,
         tickets: (memOrder.tickets || []).map((t) => ({
           code: t.code,
           accessToken: createTicketAccessToken(t.code),

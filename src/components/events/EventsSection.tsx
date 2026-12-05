@@ -1,7 +1,10 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import EventCard from "./EventCard";
+import EventCard, {
+  readSavedEventIds,
+  toggleSavedEventId,
+} from "./EventCard";
 import {
   EVENT_CATEGORIES,
   FALLBACK_SEED_EVENTS,
@@ -19,6 +22,11 @@ const DATE_WINDOWS: { id: DateWindow; label: string }[] = [
   { id: "month", label: "This Month" },
 ];
 
+type SortMode = "featured" | "soonest" | "lowest_price" | "selling_fast";
+
+const getMinPrice = (ev: PublicEvent) =>
+  ev.tiers && ev.tiers.length > 0 ? Math.min(...ev.tiers.map((t) => t.p)) : 0;
+
 export default function EventsSection({
   initialEvents,
 }: {
@@ -27,7 +35,10 @@ export default function EventsSection({
   const [activeCat, setActiveCat] = useState("All");
   const [county, setCounty] = useState<string>("All Counties");
   const [dateWindow, setDateWindow] = useState<DateWindow>("all");
+  const [sortMode, setSortMode] = useState<SortMode>("featured");
+  const [quickFilter, setQuickFilter] = useState<"none" | "under1500" | "free" | "saved">("none");
   const [search, setSearch] = useState("");
+  const [savedIds, setSavedIds] = useState<string[]>([]);
   const [events, setEvents] = useState<PublicEvent[]>(
     initialEvents && initialEvents.length > 0
       ? initialEvents
@@ -38,6 +49,7 @@ export default function EventsSection({
   );
 
   useEffect(() => {
+    setSavedIds(readSavedEventIds());
     if (initialEvents && initialEvents.length > 0) return;
     fetch("/api/events")
       .then((res) => res.json())
@@ -49,6 +61,10 @@ export default function EventsSection({
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [initialEvents]);
+
+  const handleToggleSave = (eventId: string) => {
+    setSavedIds(toggleSavedEventId(eventId));
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -66,10 +82,32 @@ export default function EventsSection({
           e.title.toLowerCase().includes(q) ||
           e.venue.toLowerCase().includes(q) ||
           e.desc.toLowerCase().includes(q);
-        return matchCat && matchCounty && matchDate && matchSearch;
+        const minP = getMinPrice(e);
+        const matchQuick =
+          quickFilter === "none"
+            ? true
+            : quickFilter === "under1500"
+            ? minP > 0 && minP <= 1500
+            : quickFilter === "free"
+            ? minP === 0
+            : savedIds.includes(e.id);
+        return matchCat && matchCounty && matchDate && matchSearch && matchQuick;
       })
-      .sort((a, b) => b.promo - a.promo);
-  }, [events, activeCat, county, dateWindow, search]);
+      .sort((a, b) => {
+        if (sortMode === "lowest_price") {
+          return getMinPrice(a) - getMinPrice(b);
+        }
+        if (sortMode === "soonest") {
+          return new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime();
+        }
+        if (sortMode === "selling_fast") {
+          const scoreA = (a.recentBookingsCount || 0) + a.promo * 10;
+          const scoreB = (b.recentBookingsCount || 0) + b.promo * 10;
+          return scoreB - scoreA;
+        }
+        return b.promo - a.promo;
+      });
+  }, [events, activeCat, county, dateWindow, search, sortMode, quickFilter, savedIds]);
 
   return (
     <section id="events" className="section">
@@ -83,8 +121,8 @@ export default function EventsSection({
         Find gigs, tech summits, comedy nights, and coastal raves across Kenya and reserve your place in seconds.
       </p>
 
-      {/* Search + County + Date Filters */}
-      <div className="max-w-3xl mx-auto mb-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
+      {/* Search + County + Date + Sort Filters */}
+      <div className="max-w-4xl mx-auto mb-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <input
           type="search"
           placeholder="Search artists, venues, or towns…"
@@ -108,6 +146,39 @@ export default function EventsSection({
             </option>
           ))}
         </select>
+        <select
+          value={sortMode}
+          onChange={(e) => setSortMode(e.target.value as SortMode)}
+          aria-label="Sort events"
+        >
+          <option value="featured">Sort: Featured</option>
+          <option value="selling_fast">Sort: Selling Fast</option>
+          <option value="soonest">Sort: Soonest Date</option>
+          <option value="lowest_price">Sort: Lowest Price</option>
+        </select>
+      </div>
+
+      {/* High-Intent Quick Chips */}
+      <div className="flex flex-wrap justify-center gap-2 mb-5 px-2">
+        {(
+          [
+            { id: "none", label: "All Passes" },
+            { id: "under1500", label: "Under KES 1,500" },
+            { id: "free", label: "Free Entry" },
+            { id: "saved", label: `Saved (${savedIds.length})` },
+          ] as const
+        ).map((qf) => (
+          <button
+            key={qf.id}
+            type="button"
+            onClick={() => setQuickFilter(qf.id)}
+            className={`chip !text-xs !py-1 !px-3 ${
+              quickFilter === qf.id ? "on" : ""
+            }`}
+          >
+            {qf.label}
+          </button>
+        ))}
       </div>
 
       <div
@@ -134,7 +205,12 @@ export default function EventsSection({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6">
           {filtered.map((ev) => (
-            <EventCard key={ev.id} event={ev} />
+            <EventCard
+              key={ev.id}
+              event={ev}
+              savedIds={savedIds}
+              onToggleSave={handleToggleSave}
+            />
           ))}
         </div>
       )}

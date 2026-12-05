@@ -1,15 +1,68 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Check, Minus, Plus, Bell } from "lucide-react";
+import {
+  Check,
+  Minus,
+  Plus,
+  Bell,
+  Clock,
+  Flame,
+  Share2,
+  Copy,
+  Calendar,
+  Sparkles,
+  Smartphone,
+} from "lucide-react";
 import { formatKES } from "@/lib/format";
 import type { PublicEvent, PublicTier } from "@/lib/events-data";
+import {
+  computeCheckoutTotals,
+  computeTierUrgency,
+  getGroupDiscountNudge,
+} from "@/lib/ticket-engine";
+
+function formatCountdown(targetIso: string, nowMs: number): string | null {
+  const targetMs = new Date(targetIso).getTime();
+  if (isNaN(targetMs) || targetMs <= nowMs) return null;
+  const diffSec = Math.floor((targetMs - nowMs) / 1000);
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  if (days > 0) return `${days}d ${hours}h ${mins}m`;
+  if (hours > 0) return `${hours}h ${mins}m ${secs}s`;
+  return `${mins}m ${secs}s`;
+}
 
 export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const [quantity, setQuantity] = useState(1);
+  const tiers: PublicTier[] = useMemo(
+    () =>
+      event.tiers && event.tiers.length > 0
+        ? event.tiers
+        : [{ n: "General Admission", p: 1000, l: 100 }],
+    [event.tiers]
+  );
+
+  const firstAvailableIdx = useMemo(() => {
+    const idx = tiers.findIndex((t) => t.l > 0);
+    return idx >= 0 ? idx : 0;
+  }, [tiers]);
+
+  // Multi-tier cart: key = tier.id || tier.n -> unit quantity
+  const [cart, setCart] = useState<Record<string, number>>(() => {
+    const first = tiers[firstAvailableIdx];
+    if (!first || first.l <= 0) return {};
+    return { [first.id || first.n]: Math.max(1, first.minQuantity || 1) };
+  });
+
+  // Sold-out waitlist target tier index
+  const [waitlistTierIdx, setWaitlistTierIdx] = useState<number | null>(() =>
+    tiers.every((t) => t.l <= 0) ? 0 : null
+  );
+
   const [phone, setPhone] = useState("");
   const [buyerName, setBuyerName] = useState("");
   const [buyerEmail, setBuyerEmail] = useState("");
@@ -23,7 +76,10 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
   const [checkoutId, setCheckoutId] = useState("");
   const [orderUrl, setOrderUrl] = useState("");
   const [canManualVerify, setCanManualVerify] = useState(false);
+  const [showStkHelp, setShowStkHelp] = useState(false);
   const [verifyingManual, setVerifyingManual] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Sold-Out Waitlist state
   const [waitPhone, setWaitPhone] = useState("");
@@ -38,47 +94,129 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
   const [receipt, setReceipt] = useState("");
   const [tickets, setTickets] = useState<Array<{ code: string; accessToken?: string }>>([]);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const tiers: PublicTier[] =
-    event.tiers && event.tiers.length > 0
-      ? event.tiers
-      : [{ n: "General Admission", p: 1000, l: 100 }];
-
-  const selectedTier = tiers[selectedIdx] || tiers[0];
-  const isSoldOut = selectedTier.l <= 0;
-  const rawTotal = (selectedTier?.p || 0) * quantity;
-  const groupMin = Number(selectedTier.groupDiscountMinQty || 0);
-  const groupPct = Number(selectedTier.groupDiscountPct || 0);
-  const groupDiscountKes =
-    groupMin > 0 && groupPct > 0 && quantity >= groupMin
-      ? Math.round((rawTotal * groupPct) / 100)
-      : 0;
-  const afterGroup = Math.max(0, rawTotal - groupDiscountKes);
-  const discountKes = appliedPromo ? Math.min(afterGroup, appliedPromo.discountKes) : 0;
-  const totalKes = Math.max(0, afterGroup - discountKes);
+  const checkoutBoxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       const refParam = new URLSearchParams(window.location.search).get("ref");
       if (refParam) setAffiliateCode(refParam.trim().toUpperCase());
+      try {
+        const savedPhone = localStorage.getItem("pulse_phone");
+        if (savedPhone) setPhone(savedPhone);
+      } catch {
+        // ignore storage errors
+      }
     }
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
     return () => {
+      clearInterval(tick);
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, []);
 
+  const cartLines = useMemo(() => {
+    return tiers
+      .map((tier, idx) => {
+        const key = tier.id || tier.n;
+        const qty = cart[key] || 0;
+        if (qty <= 0 || tier.l <= 0) return null;
+        const rawLine = (tier.p || 0) * qty;
+        const gMin = Number(tier.groupDiscountMinQty || 0);
+        const gPct = Number(tier.groupDiscountPct || 0);
+        const groupDiscount =
+          gMin > 0 && gPct > 0 && qty >= gMin
+            ? Math.round((rawLine * Math.min(90, gPct)) / 100)
+            : 0;
+        return {
+          idx,
+          key,
+          tier,
+          qty,
+          rawLine,
+          groupDiscount,
+          netLine: Math.max(0, rawLine - groupDiscount),
+          totalPasses: qty * Math.max(1, tier.ticketsPerUnit || 1),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+  }, [tiers, cart]);
+
+  const rawSubtotalKes = cartLines.reduce((s, l) => s + l.rawLine, 0);
+  const groupDiscountKes = cartLines.reduce((s, l) => s + l.groupDiscount, 0);
+  const subtotalAfterGroupKes = Math.max(0, rawSubtotalKes - groupDiscountKes);
+  const totalUnits = cartLines.reduce((s, l) => s + l.qty, 0);
+  const totalPasses = cartLines.reduce((s, l) => s + l.totalPasses, 0);
+  const compareAtSavingsKes = cartLines.reduce((s, l) => {
+    const comp = l.tier.compareAtPriceKes;
+    if (typeof comp === "number" && comp > l.tier.p) {
+      return s + (comp - l.tier.p) * l.qty;
+    }
+    return s;
+  }, 0);
+
+  const promoDiscountKes = appliedPromo
+    ? Math.min(subtotalAfterGroupKes, appliedPromo.discountKes)
+    : 0;
+
+  const totals = computeCheckoutTotals({
+    subtotalAfterGroupKes,
+    promoDiscountKes,
+    serviceFeePct: event.serviceFeePct ?? 5,
+    feeMode: event.feeMode ?? "pass_to_buyer",
+  });
+
+  // Pick the highest-value group discount nudge across currently selected lines
+  const activeGroupNudge = useMemo(() => {
+    for (const line of cartLines) {
+      const nudge = getGroupDiscountNudge({
+        unitPriceKes: line.tier.p,
+        currentQty: line.qty,
+        groupDiscountMinQty: line.tier.groupDiscountMinQty,
+        groupDiscountPct: line.tier.groupDiscountPct,
+        availableStock: line.tier.l,
+      });
+      if (nudge && nudge.remainingToUnlock <= 3) {
+        return { line, nudge };
+      }
+    }
+    return null;
+  }, [cartLines]);
+
+  const setTierQuantity = (tier: PublicTier, nextQty: number) => {
+    const key = tier.id || tier.n;
+    const maxAllowed = Math.min(tier.maxQuantity || 20, tier.l);
+    const clamped = Math.max(0, Math.min(maxAllowed, nextQty));
+    setCart((prev) => {
+      const next = { ...prev };
+      if (clamped <= 0) {
+        delete next[key];
+      } else {
+        const minQ = Math.max(1, tier.minQuantity || 1);
+        next[key] = Math.max(minQ, clamped);
+      }
+      return next;
+    });
+    setWaitlistTierIdx(null);
+    setAppliedPromo(null);
+    setPromoMsg("");
+  };
+
   const applyPromo = async () => {
-    if (!promoInput.trim()) return;
+    if (!promoInput.trim() || cartLines.length === 0) return;
     setPromoMsg("");
     try {
+      const primary = cartLines[0];
       const res = await fetch("/api/promos/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           code: promoInput,
           eventId: event.id,
-          tierId: selectedTier.id,
-          quantity,
+          tierId: primary.tier.id,
+          quantity: primary.qty,
+          items: cartLines
+            .filter((l) => Boolean(l.tier.id))
+            .map((l) => ({ tierId: l.tier.id, quantity: l.qty })),
         }),
       });
       const data = await res.json();
@@ -96,6 +234,8 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
 
   const handleJoinWaitlist = async (e: React.FormEvent) => {
     e.preventDefault();
+    const targetTier =
+      waitlistTierIdx !== null ? tiers[waitlistTierIdx] || tiers[0] : tiers[0];
     setWaitBusy(true);
     setWaitMsg("");
     try {
@@ -104,7 +244,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           eventId: event.id,
-          tierId: selectedTier.id,
+          tierId: targetTier?.id,
           phone: waitPhone,
           fullName: waitName,
         }),
@@ -135,6 +275,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
         if (pollRef.current) clearInterval(pollRef.current);
         setReceipt(data.mpesaReceipt || "PAID");
         setTickets(data.tickets || []);
+        if (data.orderUrl) setOrderUrl(data.orderUrl);
         setStatus("paid");
       } else if (data.status === "failed") {
         if (pollRef.current) clearInterval(pollRef.current);
@@ -150,18 +291,32 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
 
   const handlePay = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (cartLines.length === 0) {
+      setErrMsg("Select at least one ticket tier above to continue.");
+      return;
+    }
+
     const cleaned = phone.replace(/[\s-]/g, "");
     if (!/^(\+?254|0)?[17]\d{8}$/.test(cleaned)) {
       setErrMsg("Enter a valid Safaricom or Airtel number (e.g. 0712 345 678).");
       return;
     }
 
+    try {
+      localStorage.setItem("pulse_phone", cleaned);
+    } catch {
+      // ignore
+    }
+
     setErrMsg("");
     setStatus("initiating");
     setCanManualVerify(false);
+    setShowStkHelp(false);
 
     try {
-      const idemKey = `chk-${event.id}-${selectedTier.id || "t"}-${quantity}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const primary = cartLines[0];
+      const hasAllDbIds = cartLines.every((l) => Boolean(l.tier.id));
+      const idemKey = `chk-${event.id}-${primary.tier.id || "t"}-${totalUnits}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const res = await fetch("/api/checkout", {
         method: "POST",
         headers: {
@@ -170,11 +325,18 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
         },
         body: JSON.stringify({
           phone: cleaned,
-          amount: totalKes,
+          amount: totals.buyerTotalKes,
           eventId: event.id,
-          tierId: selectedTier.id,
-          tierName: selectedTier.n,
-          quantity,
+          tierId: primary.tier.id,
+          tierName:
+            cartLines.length > 1 ? `${cartLines.length} Tiers` : primary.tier.n,
+          quantity: totalUnits,
+          items: hasAllDbIds
+            ? cartLines.map((l) => ({
+                tierId: l.tier.id,
+                quantity: l.qty,
+              }))
+            : undefined,
           buyerName: buyerName.trim() || undefined,
           buyerEmail: buyerEmail.trim() || undefined,
           promoCode: appliedPromo?.code,
@@ -200,18 +362,32 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
       const cId = data.checkoutRequestId;
       setCheckoutId(cId);
       setStatus("awaiting_pin");
-      let attempts = 0;
+
+      // Silent background 5-minute countdown anchored to wall-clock time (survives mobile tab throttling)
+      const startedAtMs = Date.now();
+      const parsedExpiry = data.expiresAt ? new Date(data.expiresAt).getTime() : NaN;
+      const deadlineMs =
+        !isNaN(parsedExpiry) && parsedExpiry > startedAtMs
+          ? parsedExpiry
+          : startedAtMs + 5 * 60 * 1000;
+      let lastVerifyAtMs = 0;
 
       if (pollRef.current) clearInterval(pollRef.current);
       pollRef.current = setInterval(async () => {
-        attempts += 1;
-        if (attempts >= 10) setCanManualVerify(true);
-      if (attempts > 45) {
+        const now = Date.now();
+        const elapsedMs = now - startedAtMs;
+        if (elapsedMs >= 15_000) setShowStkHelp(true);
+        if (elapsedMs >= 18_000) setCanManualVerify(true);
+
+        if (now >= deadlineMs) {
           if (pollRef.current) clearInterval(pollRef.current);
           setStatus("failed");
-          setErrMsg("We apologize, we were unable to process your payment. Try again.");
+          setErrMsg(
+            "M-Pesa payment timed out after 5 minutes. If money was deducted, tap Verify M-Pesa Status below, or retry again."
+          );
           return;
         }
+
         try {
           const sRes = await fetch(
             `/api/orders/status?checkoutRequestId=${encodeURIComponent(cId)}`
@@ -222,64 +398,212 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
             if (pollRef.current) clearInterval(pollRef.current);
             setReceipt(sData.mpesaReceipt || "PAID");
             setTickets(sData.tickets || []);
+            if (sData.orderUrl) setOrderUrl(sData.orderUrl);
             setStatus("paid");
           } else if (sData.status === "failed" || sData.status === "expired") {
             if (pollRef.current) clearInterval(pollRef.current);
             setStatus("failed");
-            setErrMsg("We apologize, we were unable to process your payment. Try again.");
+            setErrMsg(
+              sData.failureReason ||
+                (sData.status === "expired"
+                  ? "M-Pesa payment window timed out after 5 minutes. Please retry again."
+                  : "We apologize, we were unable to process your payment. Try again.")
+            );
+          } else if (elapsedMs >= 20_000 && now - lastVerifyAtMs >= 12_000) {
+            lastVerifyAtMs = now;
+            const vRes = await fetch("/api/orders/verify-mpesa", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ checkoutRequestId: cId }),
+            });
+            if (vRes.ok) {
+              const vData = await vRes.json();
+              if (vData.status === "paid") {
+                if (pollRef.current) clearInterval(pollRef.current);
+                setReceipt(vData.mpesaReceipt || "PAID");
+                setTickets(vData.tickets || []);
+                if (vData.orderUrl) setOrderUrl(vData.orderUrl);
+                setStatus("paid");
+              } else if (vData.status === "failed") {
+                if (pollRef.current) clearInterval(pollRef.current);
+                setStatus("failed");
+                setErrMsg(
+                  vData.message ||
+                    "We apologize, we were unable to process your payment. Try again."
+                );
+              }
+            }
           }
         } catch {
-          // continue polling
+          // continue polling until 5-minute deadline
         }
-      }, 1500);
-    } catch {
+      }, 2000);
+    } catch (err) {
       setStatus("failed");
-      setErrMsg("We apologize, we were unable to process your payment. Try again.");
+      setErrMsg(
+        err instanceof Error
+          ? err.message
+          : "We apologize, we were unable to process your payment. Try again."
+      );
     }
   };
 
+  const eventUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/events/${event.slug || event.id}${affiliateCode ? `?ref=${encodeURIComponent(affiliateCode)}` : ""}`
+      : `https://ticketprom.co.ke/events/${event.slug || event.id}`;
+
+  const crewInviteText = encodeURIComponent(
+    `Just locked in my pass for ${event.title} (${event.date} at ${event.venue})! Grab yours before tiers sell out: ${eventUrl}`
+  );
+
+  const waitlistActive = waitlistTierIdx !== null;
+  const activeWaitlistTier =
+    waitlistTierIdx !== null ? tiers[waitlistTierIdx] || tiers[0] : null;
+
   return (
-    <div className="space-y-10">
+    <div className="space-y-10 pb-20 md:pb-0">
       <section>
-        <h2 className="text-2xl font-bold mb-5" style={{ fontFamily: "Syne" }}>
-          Select Your Pass
-        </h2>
+        <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
+          <div>
+            <h2 className="text-2xl font-bold" style={{ fontFamily: "Syne" }}>
+              Select Your Passes
+            </h2>
+          </div>
+          {totalPasses > 0 && (
+            <span className="chip !text-xs !border-[var(--b)] !text-[var(--b)] font-bold">
+              {totalPasses} Pass{totalPasses === 1 ? "" : "es"} Selected •{" "}
+              {totals.buyerTotalKes > 0 ? formatKES(totals.buyerTotalKes) : "Free"}
+            </span>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
           {tiers.map((tier, idx) => {
-            const isSelected = idx === selectedIdx;
-            const soldOut = tier.l <= 0;
+            const key = tier.id || tier.n;
+            const qtyInCart = cart[key] || 0;
+            const isSelected = qtyInCart > 0 && !waitlistActive;
+            const urgency = computeTierUrgency({
+              remaining: tier.l,
+              capacity: tier.capacity,
+              sold: tier.sold,
+            });
+            const soldOut = urgency.isSoldOut;
+            const countdown = tier.salesEnd
+              ? formatCountdown(tier.salesEnd, nowMs)
+              : null;
+            const hasCompareAnchor =
+              typeof tier.compareAtPriceKes === "number" &&
+              tier.compareAtPriceKes > tier.p;
+            const anchorSaveKes = hasCompareAnchor
+              ? tier.compareAtPriceKes! - tier.p
+              : 0;
+            const badgeLabel =
+              tier.badgeText ||
+              (soldOut
+                ? "Sold Out"
+                : urgency.isLowStock
+                ? `Only ${urgency.remaining} left`
+                : tier.tierType === "early_bird"
+                ? "Early Bird"
+                : tier.groupDiscountMinQty && tier.groupDiscountPct
+                ? `Save ${tier.groupDiscountPct}% for ${tier.groupDiscountMinQty}+`
+                : null);
+
             return (
               <div
-                key={tier.id || tier.n}
+                key={key}
                 onClick={() => {
-                  setSelectedIdx(idx);
-                  setAppliedPromo(null);
-                  setPromoMsg("");
+                  if (soldOut) {
+                    setWaitlistTierIdx(idx);
+                    checkoutBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  } else if (qtyInCart === 0) {
+                    setTierQuantity(tier, Math.max(1, tier.minQuantity || 1));
+                  }
                 }}
-                className={`card p-5 sm:p-6 flex flex-col gap-4 justify-between cursor-pointer transition-all ${
+                className={`card p-5 sm:p-6 flex flex-col gap-3.5 justify-between cursor-pointer transition-all relative ${
                   isSelected
-                    ? "!border-[var(--ink)] ring-2 ring-[var(--b)]/25"
+                    ? "!border-[var(--ink)] ring-2 ring-[var(--b)]/30 shadow-md"
                     : "hover:border-[var(--ink)]/40"
                 }`}
               >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
                     <h3 className="text-xs uppercase tracking-wider text-[var(--mute)] font-bold">
                       {tier.n}
                     </h3>
-                    <span
-                      className={`text-xs font-semibold ${
-                        soldOut ? "text-[var(--a)]" : "text-[var(--b)]"
-                      }`}
-                    >
-                      {soldOut ? "Sold out" : `${tier.l} remaining`}
-                    </span>
+                    {badgeLabel && (
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                          soldOut
+                            ? "bg-red-500/15 text-red-600 dark:text-red-300"
+                            : urgency.isLowStock
+                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                            : "bg-emerald-500/15 text-[var(--b)]"
+                        }`}
+                      >
+                        {badgeLabel}
+                      </span>
+                    )}
                   </div>
-                  <p className="text-2xl sm:text-3xl font-extrabold text-[var(--ink)] mb-3" style={{ fontFamily: "Syne" }}>
-                    {tier.p > 0 ? formatKES(tier.p) : "Free"}
-                  </p>
+
+                  <div className="flex items-baseline flex-wrap gap-2">
+                    <p
+                      className="text-2xl sm:text-3xl font-extrabold text-[var(--ink)]"
+                      style={{ fontFamily: "Syne" }}
+                    >
+                      {tier.p > 0 ? formatKES(tier.p) : "Free"}
+                    </p>
+                    {hasCompareAnchor && (
+                      <>
+                        <span className="text-xs line-through text-[var(--mute)]">
+                          {formatKES(tier.compareAtPriceKes!)}
+                        </span>
+                        <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                          Save {formatKES(anchorSaveKes)}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {countdown && !soldOut && (
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-lg">
+                      <Clock className="w-3 h-3 shrink-0" />
+                      <span>Closes in {countdown}</span>
+                    </div>
+                  )}
+
+                  {!soldOut && urgency.capacity > 0 && urgency.soldPct >= 45 && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[10px] text-[var(--mute)] font-medium">
+                        <span>{urgency.soldPct}% claimed</span>
+                        <span>{urgency.remaining} left</span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-[var(--bg)] overflow-hidden border border-[var(--line)]">
+                        <div
+                          className={`h-full rounded-full ${
+                            urgency.soldPct >= 80 ? "bg-[#c8102e]" : "bg-[var(--b)]"
+                          }`}
+                          style={{ width: `${urgency.soldPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {(tier.ticketsPerUnit || 1) > 1 && (
+                    <p className="text-[11px] font-semibold text-[var(--b)]">
+                      Includes {tier.ticketsPerUnit} individual QR passes per unit
+                    </p>
+                  )}
+
+                  {tier.groupDiscountMinQty && tier.groupDiscountPct ? (
+                    <p className="text-[11px] font-semibold text-[var(--ink)] bg-[var(--bg)] border border-[var(--line)] rounded-lg px-2.5 py-1.5">
+                      Squad Deal: Buy {tier.groupDiscountMinQty}+ for {tier.groupDiscountPct}% off
+                    </p>
+                  ) : null}
+
                   {tier.perks && tier.perks.length > 0 && (
-                    <ul className="text-sm text-[var(--mute)] space-y-1.5 list-none p-0">
+                    <ul className="text-xs sm:text-sm text-[var(--mute)] space-y-1.5 list-none p-0 pt-1">
                       {tier.perks.map((p) => (
                         <li key={p} className="flex items-start gap-2">
                           <Check className="w-4 h-4 text-[var(--b)] shrink-0 mt-0.5" />
@@ -289,42 +613,86 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                     </ul>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className={`${
-                    isSelected ? "btn-primary" : "btn-secondary"
-                  } text-xs w-full justify-center`}
-                >
-                  {soldOut
-                    ? isSelected
-                      ? "Waitlist Selected"
-                      : "Join Waitlist"
-                    : isSelected
-                    ? "Selected"
-                    : "Choose Tier"}
-                </button>
+
+                {soldOut ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setWaitlistTierIdx(idx);
+                      checkoutBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    }}
+                    className="btn-secondary text-xs w-full justify-center"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    Join Sold-Out Waitlist
+                  </button>
+                ) : (
+                  <div
+                    className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--line)]"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="text-xs font-semibold text-[var(--mute)]">
+                      {qtyInCart > 0 ? `${qtyInCart} in cart` : "Add passes"}
+                    </span>
+                    <div className="flex items-center gap-1.5 border border-[var(--line)] rounded-full px-1.5 py-1 bg-[var(--bg)]">
+                      <button
+                        type="button"
+                        onClick={() => setTierQuantity(tier, qtyInCart - 1)}
+                        disabled={qtyInCart === 0}
+                        className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-[var(--surface)] disabled:opacity-35 bg-transparent border-0 text-[var(--ink)] cursor-pointer"
+                        aria-label={`Remove ${tier.n}`}
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-6 text-center text-xs font-extrabold">
+                        {qtyInCart}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTierQuantity(tier, qtyInCart + 1)}
+                        disabled={qtyInCart >= Math.min(tier.maxQuantity || 20, tier.l)}
+                        className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-[var(--surface)] disabled:opacity-35 bg-transparent border-0 text-[var(--ink)] cursor-pointer"
+                        aria-label={`Add ${tier.n}`}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
       </section>
 
-      <section>
+      <section ref={checkoutBoxRef}>
         <div className="card p-6 md:p-8 max-w-lg mx-auto w-full relative overflow-hidden shadow-md">
           <div className="kenya-ribbon absolute top-0 left-0 right-0" />
 
-          {isSoldOut ? (
+          {waitlistActive && activeWaitlistTier ? (
             <form onSubmit={handleJoinWaitlist} className="space-y-4 pt-2">
-              <div className="flex items-center gap-2.5">
-                <Bell className="w-5 h-5 text-[var(--a)]" />
-                <div>
-                  <h3 className="text-lg font-bold" style={{ fontFamily: "Syne" }}>
-                    {selectedTier.n} is Sold Out
-                  </h3>
-                  <p className="text-xs text-[var(--mute)]">
-                    Join the waitlist to get an instant SMS if reserved passes release or capacity expands.
-                  </p>
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5">
+                  <Bell className="w-5 h-5 text-[var(--a)] shrink-0" />
+                  <div>
+                    <h3 className="text-lg font-bold" style={{ fontFamily: "Syne" }}>
+                      {activeWaitlistTier.n} is Sold Out
+                    </h3>
+                    <p className="text-xs text-[var(--mute)]">
+                      Get an instant SMS alert if unpaid holds expire or extra capacity drops.
+                    </p>
+                  </div>
                 </div>
+                {tiers.some((t) => t.l > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => setWaitlistTierIdx(null)}
+                    className="text-xs underline text-[var(--mute)] bg-transparent border-0 cursor-pointer"
+                  >
+                    Back to checkout
+                  </button>
+                )}
               </div>
               <input
                 type="text"
@@ -335,7 +703,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
               <input
                 type="tel"
                 required
-                placeholder="Phone"
+                placeholder="Kenyan phone (e.g. 0712 345 678)"
                 value={waitPhone}
                 onChange={(e) => setWaitPhone(e.target.value)}
               />
@@ -347,7 +715,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                 disabled={waitBusy}
                 className="btn-primary w-full justify-center text-sm"
               >
-                {waitBusy ? "Saving…" : "Notify Me via SMS"}
+                {waitBusy ? "Saving…" : "Notify Me Instantly via SMS"}
               </button>
             </form>
           ) : status === "paid" ? (
@@ -356,7 +724,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                 <Check className="w-6 h-6" />
               </div>
               <h3 className="text-xl font-extrabold" style={{ fontFamily: "Syne" }}>
-                Your Pass is Confirmed
+                You’re In! Pass Confirmed
               </h3>
               <p className="text-xs text-[var(--mute)]">
                 M-Pesa Receipt: <b className="text-[var(--ink)] font-mono">{receipt}</b>
@@ -380,6 +748,48 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                   </Link>
                 )}
               </div>
+
+              {/* Viral WhatsApp Crew Invite Loop */}
+              <div className="p-4 rounded-2xl bg-[var(--bg)] border border-[var(--line)] text-left space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--ink)]">
+                  <Sparkles className="w-4 h-4 text-[var(--b)]" />
+                  Don’t pull up solo — invite your crew
+                </div>
+                <p className="text-[11px] text-[var(--mute)]">
+                  Share this event in your WhatsApp group so your friends lock in passes before the price goes up.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href={`https://wa.me/?text=${crewInviteText}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-primary text-xs flex-1 justify-center"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    Invite Crew on WhatsApp
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(eventUrl).catch(() => {});
+                      setCopiedShare(true);
+                      setTimeout(() => setCopiedShare(false), 2000);
+                    }}
+                    className="btn-secondary text-xs"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    {copiedShare ? "Copied!" : "Copy Link"}
+                  </button>
+                  <a
+                    href={`/api/events/${event.slug || event.id}/ics`}
+                    className="btn-secondary text-xs"
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    Calendar
+                  </a>
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setStatus("idle")}
@@ -395,16 +805,31 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                 Processing — please check your phone to authorize
               </h3>
               <p className="text-sm text-[var(--mute)]">
-                Confirm the M-Pesa prompt on <b className="text-[var(--ink)]">{phone}</b> for{" "}
-                <b className="text-[var(--b)]">{formatKES(totalKes)}</b>.
+                Confirm the prompt on <b className="text-[var(--ink)]">{phone}</b> for{" "}
+                <b className="text-[var(--b)]">{formatKES(totals.buyerTotalKes)}</b>.
               </p>
+
+              {showStkHelp && (
+                <div className="p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-left text-xs space-y-1.5">
+                  <div className="font-bold text-[var(--ink)] flex items-center gap-1.5">
+                    <Smartphone className="w-3.5 h-3.5 text-[var(--a)]" />
+                    Didn’t see the M-Pesa popup?
+                  </div>
+                  <ul className="text-[var(--mute)] space-y-1 pl-4 m-0">
+                    <li>Keep your screen unlocked for 10 seconds on your Safaricom SIM.</li>
+                    <li>On dual-SIM phones, open <b>SIM Toolkit → M-Pesa</b> if prompted.</li>
+                    <li>If you already received the M-Pesa SMS, tap Verify below.</li>
+                  </ul>
+                </div>
+              )}
+
               {errMsg && <p className="text-xs text-[var(--a)]">{errMsg}</p>}
               {canManualVerify && (
                 <button
                   type="button"
                   onClick={handleManualVerify}
                   disabled={verifyingManual}
-                  className="btn-secondary text-xs"
+                  className="btn-secondary text-xs w-full justify-center"
                 >
                   {verifyingManual
                     ? "Checking Safaricom…"
@@ -426,18 +851,16 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                   required
                   inputMode="tel"
                   autoComplete="tel"
-                  placeholder="Phone"
+                  placeholder="0712 345 678"
                   value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value);
-                  }}
+                  onChange={(e) => setPhone(e.target.value)}
                 />
               </div>
               <button
                 type="submit"
                 className="btn-gradient w-full text-sm py-3.5 justify-center"
               >
-                Try Again • {formatKES(totalKes)}
+                Retry Again • {formatKES(totals.buyerTotalKes)}
               </button>
               <div className="flex flex-wrap gap-2 justify-between">
                 {checkoutId && (
@@ -482,7 +905,9 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                     </h3>
                   </div>
                   <p className="text-xs text-[var(--mute)]">
-                    {selectedTier?.n} • {formatKES(selectedTier?.p || 0)} each
+                    {cartLines.length > 0
+                      ? `${cartLines.map((l) => `${l.qty}× ${l.tier.n}`).join(" + ")}`
+                      : "Select a pass tier above"}
                   </p>
                 </div>
                 <div className="text-right">
@@ -490,49 +915,87 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                     Total Due
                   </span>
                   <span className="text-xl font-extrabold text-[var(--ink)]" style={{ fontFamily: "Syne" }}>
-                    {formatKES(totalKes)}
+                    {totals.buyerTotalKes > 0 ? formatKES(totals.buyerTotalKes) : "Free"}
                   </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                    Quantity
-                  </label>
-                  <div className="flex items-center justify-between border border-[var(--line)] rounded-xl px-2 py-1 bg-[var(--bg)]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuantity((q) => Math.max(1, q - 1));
-                        setAppliedPromo(null);
-                      }}
-                      className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--surface)] bg-transparent border-0 text-[var(--ink)] cursor-pointer"
-                      aria-label="Decrease quantity"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="font-bold text-sm">{quantity}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuantity((q) =>
-                          Math.min(selectedTier.maxQuantity || 20, selectedTier.l, q + 1)
-                        );
-                        setAppliedPromo(null);
-                      }}
-                      className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--surface)] bg-transparent border-0 text-[var(--ink)] cursor-pointer"
-                      aria-label="Increase quantity"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
+              {/* Group Discount Loss-Aversion Nudge */}
+              {activeGroupNudge && (
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-2">
+                  <div className="text-xs text-[var(--ink)] flex items-center gap-2">
+                    <Flame className="w-4 h-4 text-[var(--b)] shrink-0" />
+                    <span>
+                      Add <b>{activeGroupNudge.nudge.remainingToUnlock}</b> more{" "}
+                      {activeGroupNudge.line.tier.n} to unlock{" "}
+                      <b>{activeGroupNudge.nudge.discountPct}% Group Savings</b> (save{" "}
+                      {formatKES(activeGroupNudge.nudge.estimatedSavingsKes)})
+                    </span>
                   </div>
-                  {groupDiscountKes > 0 && (
-                    <p className="text-[11px] text-[var(--b)] font-medium mt-1">
-                      Group discount applied (-{formatKES(groupDiscountKes)})
-                    </p>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTierQuantity(
+                        activeGroupNudge.line.tier,
+                        activeGroupNudge.nudge.minQty
+                      )
+                    }
+                    className="btn-primary !py-1.5 !px-3 text-[11px] whitespace-nowrap"
+                  >
+                    + Unlock
+                  </button>
                 </div>
+              )}
+
+              {/* Transparent Price Breakdown */}
+              {cartLines.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] space-y-1.5 text-xs">
+                  <div className="flex justify-between text-[var(--mute)]">
+                    <span>
+                      Tickets ({totalPasses} pass{totalPasses === 1 ? "" : "es"})
+                    </span>
+                    <span className="font-mono text-[var(--ink)]">
+                      {formatKES(rawSubtotalKes)}
+                    </span>
+                  </div>
+                  {compareAtSavingsKes > 0 && (
+                    <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                      <span>Early-Bird / Door Price Savings</span>
+                      <span className="font-mono">-{formatKES(compareAtSavingsKes)}</span>
+                    </div>
+                  )}
+                  {groupDiscountKes > 0 && (
+                    <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
+                      <span>Squad Group Discount</span>
+                      <span className="font-mono">-{formatKES(groupDiscountKes)}</span>
+                    </div>
+                  )}
+                  {promoDiscountKes > 0 && (
+                    <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
+                      <span>Promo ({appliedPromo?.code})</span>
+                      <span className="font-mono">-{formatKES(promoDiscountKes)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-[var(--mute)]">
+                    <span>
+                      {totals.feeMode === "absorb"
+                        ? "Platform Fee (Covered by Organizer)"
+                        : `Platform & M-Pesa Fee (${event.serviceFeePct ?? 5}%)`}
+                    </span>
+                    <span className="font-mono text-[var(--ink)]">
+                      {totals.serviceFeeKes > 0 ? formatKES(totals.serviceFeeKes) : "KES 0"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between pt-1.5 border-t border-[var(--line)] font-extrabold text-sm text-[var(--ink)]">
+                    <span>Exact M-Pesa Charge</span>
+                    <span className="font-mono">
+                      {totals.buyerTotalKes > 0 ? formatKES(totals.buyerTotalKes) : "FREE"}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
                     Your Name (Optional)
@@ -541,7 +1004,19 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                     type="text"
                     value={buyerName}
                     onChange={(e) => setBuyerName(e.target.value)}
-                    placeholder="Your name"
+                    placeholder="Printed on pass"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
+                    Email for PDF (Optional)
+                  </label>
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    placeholder="Backup PDF copy"
+                    value={buyerEmail}
+                    onChange={(e) => setBuyerEmail(e.target.value)}
                   />
                 </div>
               </div>
@@ -573,19 +1048,6 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
 
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                  Email for Pass &amp; PDF Delivery (Optional)
-                </label>
-                <input
-                  type="email"
-                  autoComplete="email"
-                  placeholder="Your email"
-                  value={buyerEmail}
-                  onChange={(e) => setBuyerEmail(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
                   M-Pesa Mobile Number
                 </label>
                 <input
@@ -593,7 +1055,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                   required
                   inputMode="tel"
                   autoComplete="tel"
-                  placeholder="Phone"
+                  placeholder="0712 345 678 or 0110 123 456"
                   value={phone}
                   onChange={(e) => {
                     setPhone(e.target.value);
@@ -603,22 +1065,47 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
               </div>
 
               {errMsg && (
-                <div className="text-xs text-[var(--a)]">{errMsg}</div>
+                <div className="text-xs text-[var(--a)] font-medium">{errMsg}</div>
               )}
 
               <button
                 type="submit"
-                disabled={status === "initiating"}
+                disabled={status === "initiating" || cartLines.length === 0}
                 className="btn-gradient w-full text-sm py-3.5 justify-center"
               >
                 {status === "initiating"
-                  ? "Processing — please check your phone to authorize…"
-                  : `Lock In Spot • ${formatKES(totalKes)}`}
+                  ? "Processing…"
+                  : totals.buyerTotalKes > 0
+                  ? `Lock In Spot • ${formatKES(totals.buyerTotalKes)}`
+                  : "Claim Free Pass Now"}
               </button>
             </form>
           )}
         </div>
       </section>
+
+      {/* Sticky Mobile Checkout Bar */}
+      {status === "idle" && !waitlistActive && cartLines.length > 0 && (
+        <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--surface)]/95 backdrop-blur-md border-t border-[var(--line)] px-4 py-3 flex items-center justify-between gap-3 shadow-lg">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-[var(--mute)] font-semibold">
+              {totalPasses} Pass{totalPasses === 1 ? "" : "es"}
+            </div>
+            <div className="text-base font-extrabold text-[var(--ink)] font-mono">
+              {totals.buyerTotalKes > 0 ? formatKES(totals.buyerTotalKes) : "FREE"}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              checkoutBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })
+            }
+            className="btn-gradient text-xs !py-2.5 !px-5"
+          >
+            Pay with M-Pesa →
+          </button>
+        </div>
+      )}
     </div>
   );
 }

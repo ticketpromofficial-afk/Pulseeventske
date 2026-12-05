@@ -1,11 +1,15 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { formatDate, formatDateRange } from "@/lib/format";
 import { sanitizeUrl } from "@/lib/sanitize";
+import { getSiteCms } from "@/lib/cms";
+import type { FeeMode } from "@/lib/ticket-engine";
 
 export interface PublicTier {
   id?: string;
   n: string;
   p: number;
+  compareAtPriceKes?: number | null;
+  badgeText?: string | null;
   l: number;
   capacity?: number;
   sold?: number;
@@ -41,6 +45,10 @@ export interface PublicEvent {
   featuredOverride?: boolean;
   desc: string;
   eventFormat?: "in_person" | "online" | "hybrid";
+  feeMode?: FeeMode;
+  serviceFeePct?: number;
+  organizerVerified?: boolean;
+  recentBookingsCount?: number;
   eventConfig?: Record<string, unknown>;
   highlights?: string[];
   faqs?: { question: string; answer: string }[];
@@ -163,6 +171,8 @@ interface RawDbTier {
   id: string;
   name: string;
   price_kes: number;
+  compare_at_price_kes?: number | null;
+  badge_text?: string | null;
   capacity: number;
   sold?: number;
   reserved?: number;
@@ -198,13 +208,18 @@ interface RawDbEvent {
   promo_video_url?: string | null;
   background_video_url?: string | null;
   event_format?: "in_person" | "online" | "hybrid" | null;
+  fee_mode?: "pass_to_buyer" | "absorb" | null;
+  organizer_verified?: boolean | null;
   event_config?: Record<string, unknown> | null;
   highlights?: string[] | null;
   faqs?: { question: string; answer: string }[] | null;
   ticket_tiers?: RawDbTier[] | null;
 }
 
-export function mapDbEvent(e: RawDbEvent): PublicEvent {
+export function mapDbEvent(
+  e: RawDbEvent,
+  options?: { serviceFeePct?: number; recentBookingsCount?: number }
+): PublicEvent {
   const start = new Date(e.starts_at);
   const end = e.ends_at ? new Date(e.ends_at) : null;
   const dateLabel = !isNaN(start.getTime())
@@ -219,6 +234,9 @@ export function mapDbEvent(e: RawDbEvent): PublicEvent {
       id: t.id,
       n: t.name,
       p: Number(t.price_kes) || 0,
+      compareAtPriceKes:
+        typeof t.compare_at_price_kes === "number" ? t.compare_at_price_kes : null,
+      badgeText: t.badge_text || null,
       l: Math.max(0, Number(t.capacity) - Number(t.sold || 0) - Number(t.reserved || 0)),
       capacity: Number(t.capacity),
       sold: Number(t.sold || 0),
@@ -275,6 +293,10 @@ export function mapDbEvent(e: RawDbEvent): PublicEvent {
     featuredOverride: Boolean(e.featured_override),
     desc: e.description || "",
     eventFormat: e.event_format || "in_person",
+    feeMode: e.fee_mode === "absorb" ? "absorb" : "pass_to_buyer",
+    serviceFeePct: options?.serviceFeePct ?? 5,
+    organizerVerified: Boolean(e.organizer_verified),
+    recentBookingsCount: options?.recentBookingsCount ?? 0,
     eventConfig: e.event_config || {},
     highlights: Array.isArray(e.highlights) ? e.highlights : [],
     faqs: Array.isArray(e.faqs) ? e.faqs : [],
@@ -283,6 +305,18 @@ export function mapDbEvent(e: RawDbEvent): PublicEvent {
 }
 
 const PUBLIC_EVENT_SELECT = `
+  id, slug, title, category, description, venue, county, starts_at, ends_at,
+  poster_url, theme_hue, promo_level, promo_until, featured_override,
+  event_format, fee_mode, organizer_verified, event_config, highlights, faqs,
+  ticket_tiers (
+    id, name, price_kes, compare_at_price_kes, badge_text, capacity, sold, reserved, perks,
+    sales_start, sales_end, tier_type, tickets_per_unit,
+    min_quantity, max_quantity, max_scans, valid_days, seating_zone,
+    group_discount_min_qty, group_discount_pct
+  )
+`;
+
+const LEGACY_PUBLIC_EVENT_SELECT = `
   id, slug, title, category, description, venue, county, starts_at, ends_at,
   poster_url, theme_hue, promo_level, promo_until, featured_override,
   event_format, event_config, highlights, faqs,
@@ -294,16 +328,41 @@ const PUBLIC_EVENT_SELECT = `
   )
 `;
 
+async function getRecentBookingsByEvent(eventIds: string[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (!supabaseAdmin || eventIds.length === 0) return counts;
+  try {
+    const sinceIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    const { data } = await supabaseAdmin
+      .from("orders")
+      .select("event_id, quantity")
+      .in("event_id", eventIds)
+      .eq("status", "paid")
+      .eq("order_type", "ticket")
+      .gte("created_at", sinceIso);
+    for (const row of data || []) {
+      if (!row.event_id) continue;
+      counts.set(row.event_id, (counts.get(row.event_id) || 0) + Math.max(1, Number(row.quantity || 1)));
+    }
+  } catch {
+    // non-blocking social proof enrichment
+  }
+  return counts;
+}
+
 export async function getPublishedEvents(filters?: {
   category?: string;
   search?: string;
   county?: string;
 }): Promise<{ events: PublicEvent[]; source: "supabase" | "memory" }> {
+  const cms = await getSiteCms().catch(() => null);
+  const serviceFeePct = Number(cms?.platform?.serviceFeePct ?? 5);
+
   if (supabaseAdmin) {
-    try {
-      let query = supabaseAdmin
+    const runQuery = async (selectClause: string) => {
+      let query = supabaseAdmin!
         .from("events")
-        .select(PUBLIC_EVENT_SELECT)
+        .select(selectClause)
         .eq("status", "published")
         .order("featured_override", { ascending: false })
         .order("promo_level", { ascending: false })
@@ -320,16 +379,34 @@ export async function getPublishedEvents(filters?: {
           `title.ilike.%${filters.search}%,venue.ilike.%${filters.search}%,description.ilike.%${filters.search}%`
         );
       }
+      return query;
+    };
 
+    try {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const timeoutPromise = new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error("Events query timeout")), 3500);
         });
-        const { data, error } = await Promise.race([query, timeoutPromise]);
+        let { data, error } = await Promise.race([
+          runQuery(PUBLIC_EVENT_SELECT),
+          timeoutPromise,
+        ]);
+        if (error && /column|does not exist/i.test(error.message || "")) {
+          const legacyRes = await runQuery(LEGACY_PUBLIC_EVENT_SELECT);
+          data = legacyRes.data;
+          error = legacyRes.error;
+        }
         if (!error && data) {
+          const rawRows = data as unknown as RawDbEvent[];
+          const recentMap = await getRecentBookingsByEvent(rawRows.map((r) => r.id));
           return {
-            events: (data as unknown as RawDbEvent[]).map(mapDbEvent),
+            events: rawRows.map((r) =>
+              mapDbEvent(r, {
+                serviceFeePct,
+                recentBookingsCount: recentMap.get(r.id) || 0,
+              })
+            ),
             source: "supabase",
           };
         }
@@ -341,7 +418,14 @@ export async function getPublishedEvents(filters?: {
     }
   }
 
-  return { events: FALLBACK_SEED_EVENTS, source: "memory" };
+  return {
+    events: FALLBACK_SEED_EVENTS.map((ev) => ({
+      ...ev,
+      feeMode: ev.feeMode || "pass_to_buyer",
+      serviceFeePct,
+    })),
+    source: "memory",
+  };
 }
 
 export async function getPublishedEventByIdOrSlug(
@@ -351,29 +435,50 @@ export async function getPublishedEventByIdOrSlug(
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
       idOrSlug
     );
+  const cms = await getSiteCms().catch(() => null);
+  const serviceFeePct = Number(cms?.platform?.serviceFeePct ?? 5);
 
   if (supabaseAdmin) {
-    try {
-      const base = supabaseAdmin
+    const runSingle = async (selectClause: string) => {
+      const base = supabaseAdmin!
         .from("events")
-        .select(PUBLIC_EVENT_SELECT)
+        .select(selectClause)
         .eq("status", "published");
+      return isUuid
+        ? base.eq("id", idOrSlug).maybeSingle()
+        : base.eq("slug", idOrSlug).maybeSingle();
+    };
 
-      const { data, error } = isUuid
-        ? await base.eq("id", idOrSlug).maybeSingle()
-        : await base.eq("slug", idOrSlug).maybeSingle();
+    try {
+      let { data, error } = await runSingle(PUBLIC_EVENT_SELECT);
+      if (error && /column|does not exist/i.test(error.message || "")) {
+        const legacyRes = await runSingle(LEGACY_PUBLIC_EVENT_SELECT);
+        data = legacyRes.data;
+        error = legacyRes.error;
+      }
 
       if (!error && data) {
-        return mapDbEvent(data as unknown as RawDbEvent);
+        const raw = data as unknown as RawDbEvent;
+        const recentMap = await getRecentBookingsByEvent([raw.id]);
+        return mapDbEvent(raw, {
+          serviceFeePct,
+          recentBookingsCount: recentMap.get(raw.id) || 0,
+        });
       }
     } catch (err) {
       console.error("getPublishedEventByIdOrSlug error:", err);
     }
   }
 
-  return (
+  const found =
     FALLBACK_SEED_EVENTS.find(
       (e) => e.id === idOrSlug || e.slug === idOrSlug
-    ) || null
-  );
+    ) || null;
+  return found
+    ? {
+        ...found,
+        feeMode: found.feeMode || "pass_to_buyer",
+        serviceFeePct,
+      }
+    : null;
 }

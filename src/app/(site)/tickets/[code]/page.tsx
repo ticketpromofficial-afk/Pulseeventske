@@ -179,9 +179,6 @@ function TicketPassContent({ code }: { code: string }) {
         <div className="w-full max-w-md mx-auto">
           <div className="flex items-center justify-between mb-4 no-print">
             <BackButton fallbackHref="/my-tickets" label="Back" />
-            <span className="text-xs text-[var(--b)] font-semibold">
-              Verified Digital Pass
-            </span>
           </div>
 
           {loading ? (
