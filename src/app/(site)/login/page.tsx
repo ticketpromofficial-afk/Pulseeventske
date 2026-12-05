@@ -146,7 +146,7 @@ function LoginForm() {
           </h1>
           <p className="text-sm text-[var(--mute)] mt-1">
             {mode === "register"
-              ? "Launch events, sell M-Pesa tickets, apply for sponsors, and track gate check-ins."
+              ? "Publish your events, manage ticket tiers, match with brand sponsors, and track gate check-ins."
               : "Access your Organizer Hub, event listings, or Gate Scanner."}
           </p>
         </div>

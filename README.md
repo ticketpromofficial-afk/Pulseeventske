@@ -1,4 +1,4 @@
-# Pulse Events KE ⚡🇰🇪
+# TicketProm ⚡🇰🇪
 
 > **Next-generation ticketing, event marketing, and gate access platform tailored for the Kenyan live event ecosystem.**
 
@@ -121,4 +121,4 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## 📄 License
 
-Proprietary © Pulse Events KE. All rights reserved.
+Proprietary © TicketProm (`ticketprom.co.ke`). All rights reserved.

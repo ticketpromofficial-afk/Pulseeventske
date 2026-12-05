@@ -57,6 +57,8 @@ interface DashboardEvent {
   poster_url?: string | null;
   promo_level: number;
   event_format?: "in_person" | "online" | "hybrid";
+  event_config?: { promoVideoUrl?: string | null } | null;
+  promo_video_url?: string | null;
   stream_url?: string | null;
   gate_instructions?: string | null;
   rejection_reason?: string | null;
@@ -181,6 +183,7 @@ function OrganizerDashboardContent() {
   const [newPrice, setNewPrice] = useState("1500");
   const [newCapacity, setNewCapacity] = useState("250");
   const [newDesc, setNewDesc] = useState("");
+  const [newPromoVideoUrl, setNewPromoVideoUrl] = useState("");
   const [newFormat, setNewFormat] = useState<"in_person" | "online" | "hybrid">("in_person");
 
   // Edit event + multi-tier modal state
@@ -298,6 +301,7 @@ function OrganizerDashboardContent() {
           price: Number(newPrice) || 0,
           capacity: Number(newCapacity) || 100,
           desc: newDesc,
+          promoVideoUrl: newPromoVideoUrl.trim() || undefined,
           event_format: newFormat,
         }),
       });
@@ -307,6 +311,7 @@ function OrganizerDashboardContent() {
       setNewTitle("");
       setNewVenue("");
       setNewDesc("");
+      setNewPromoVideoUrl("");
       setCreateMsg(
         data.requiresApproval
           ? `"${data.event?.title || newTitle}" submitted for admin review and will go live once approved.`
@@ -323,7 +328,11 @@ function OrganizerDashboardContent() {
   const openEditEvent = (ev: DashboardEvent) => {
     setActionErr("");
     setActionMsg("");
-    setEditingEvent({ ...ev });
+    setEditingEvent({
+      ...ev,
+      promo_video_url:
+        ev.promo_video_url || ev.event_config?.promoVideoUrl || "",
+    });
     setEditTiers(
       (ev.ticket_tiers || []).map((t) => ({
         ...t,
@@ -373,6 +382,7 @@ function OrganizerDashboardContent() {
           description: editingEvent.description,
           poster_url: editingEvent.poster_url || null,
           event_format: editingEvent.event_format || "in_person",
+          promo_video_url: editingEvent.promo_video_url || null,
           stream_url: editingEvent.stream_url || null,
           gate_instructions: editingEvent.gate_instructions || null,
           starts_at: editingEvent.starts_at,
@@ -1447,6 +1457,17 @@ function OrganizerDashboardContent() {
                 </select>
               </div>
               <div>
+                <label className="block text-xs text-[var(--mute)] mb-1">
+                  Promotional Video URL (optional: YouTube, Vimeo, or MP4)
+                </label>
+                <input
+                  type="url"
+                  value={newPromoVideoUrl}
+                  onChange={(e) => setNewPromoVideoUrl(e.target.value)}
+                  placeholder="https://youtube.com/watch?v=... or https://.../promo.mp4"
+                />
+              </div>
+              <div>
                 <label className="block text-xs text-[var(--mute)] mb-1">Event Description</label>
                 <textarea
                   rows={3}
@@ -1568,6 +1589,22 @@ function OrganizerDashboardContent() {
                 </div>
               </div>
 
+              <div>
+                <label className="block text-[var(--mute)] mb-1">
+                  Promotional Video URL (YouTube, Vimeo, or MP4)
+                </label>
+                <input
+                  type="url"
+                  value={editingEvent.promo_video_url || ""}
+                  onChange={(e) =>
+                    setEditingEvent({
+                      ...editingEvent,
+                      promo_video_url: e.target.value,
+                    })
+                  }
+                  placeholder="https://youtube.com/watch?v=... or https://.../promo.mp4"
+                />
+              </div>
               <div>
                 <label className="block text-[var(--mute)] mb-1">Gate Instructions</label>
                 <input

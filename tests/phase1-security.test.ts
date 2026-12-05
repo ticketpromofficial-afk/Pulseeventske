@@ -64,9 +64,9 @@ describe("Phase 1 Security & Access Control", () => {
     );
 
     delete process.env.MPESA_CALLBACK_URL;
-    process.env.NEXT_PUBLIC_BASE_URL = "https://pulseevents.co.ke/";
+    process.env.NEXT_PUBLIC_BASE_URL = "https://ticketprom.co.ke/";
     expect(resolveMpesaCallbackUrl("http://localhost:3000")).toBe(
-      "https://pulseevents.co.ke/api/mpesa/callback?token=cb-secret-123"
+      "https://ticketprom.co.ke/api/mpesa/callback?token=cb-secret-123"
     );
   });
 

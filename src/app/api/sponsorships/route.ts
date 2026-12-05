@@ -2,19 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getAuthContext, logAudit } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import {
-  memorySponsorships,
-  SPONSORSHIP_FEE_KES,
-  validateSponsorshipPayload,
-  type SponsorshipApplicationRecord,
-} from "@/lib/sponsorships";
+import { getSiteCms } from "@/lib/cms";
 import {
   initiateSTKPush,
   normalizeKenyanPhone,
   orderStore,
   resolveMpesaCallbackUrl,
 } from "@/lib/mpesa";
-import { getSiteCms } from "@/lib/cms";
+import {
+  memorySponsorships,
+  SPONSORSHIP_FEE_KES,
+  validateSponsorshipPayload,
+  type SponsorshipApplicationRecord,
+} from "@/lib/sponsorships";
 
 export const dynamic = "force-dynamic";
 
@@ -77,7 +77,11 @@ export async function POST(req: NextRequest) {
     const norm = normalizeKenyanPhone(check.data.contact_phone);
     if (!norm.isValid) {
       return NextResponse.json(
-        { error: norm.error || "Please enter a valid Kenyan M-Pesa phone number (e.g. 07XX XXX XXX)." },
+        {
+          error:
+            norm.error ||
+            "Please enter a valid Kenyan M-Pesa phone number (e.g. 07XX XXX XXX).",
+        },
         { status: 400 }
       );
     }
@@ -93,7 +97,7 @@ export async function POST(req: NextRequest) {
 
     if (!isLiveDaraja && !cms.platform.allowDemoCheckout) {
       return NextResponse.json(
-        { error: "M-Pesa payment gateway is not configured." },
+        { error: "Payment service is not configured." },
         { status: 503 }
       );
     }
@@ -102,9 +106,9 @@ export async function POST(req: NextRequest) {
     const stkRes = await initiateSTKPush({
       phone: norm.phone,
       amount: SPONSORSHIP_FEE_KES,
-      accountRef: "SPONSOR-FEE",
+      accountRef: "SPONSOR",
       callbackUrl,
-      description: `TicketProm Sponsor Fee`,
+      description: "TicketProm Sponsorship",
     });
 
     const checkoutRequestId = stkRes.CheckoutRequestID;
@@ -255,9 +259,6 @@ export async function POST(req: NextRequest) {
           orderId: dbOrderId,
           phone: norm.phone,
           amount: SPONSORSHIP_FEE_KES,
-          customerMessage:
-            stkRes.CustomerMessage ||
-            `M-Pesa prompt sent to ${norm.phone} for KES ${SPONSORSHIP_FEE_KES.toLocaleString()} sponsorship fee.`,
         },
         { status: 201 }
       );
@@ -319,9 +320,6 @@ export async function POST(req: NextRequest) {
         orderId: dbOrderId,
         phone: norm.phone,
         amount: SPONSORSHIP_FEE_KES,
-        customerMessage:
-          stkRes.CustomerMessage ||
-          `M-Pesa prompt sent to ${norm.phone} for KES ${SPONSORSHIP_FEE_KES.toLocaleString()} sponsorship fee.`,
       },
       { status: 201 }
     );

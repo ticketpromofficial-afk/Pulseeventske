@@ -69,7 +69,7 @@ export default function EventsSection() {
         What’s popping across Kenya
       </h2>
       <p className="text-center text-[var(--mute)] mb-6 max-w-lg mx-auto text-sm sm:text-base">
-        Find gigs, tech summits, comedy nights, and coastal raves — pick your county and lock in your spot via M-Pesa.
+        Find gigs, tech summits, comedy nights, and coastal raves across Kenya and reserve your place in seconds.
       </p>
 
       {/* Search + County + Date Filters */}
@@ -130,7 +130,7 @@ export default function EventsSection() {
 
       {!loading && filtered.length === 0 && (
         <div className="card p-8 text-center text-[var(--mute)] mt-10 max-w-md mx-auto">
-          Nothing under this vibe right now — try another county, date, or category.
+          Nothing under this filter right now. Try another county, date, or category.
         </div>
       )}
     </section>

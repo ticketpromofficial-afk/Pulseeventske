@@ -19,7 +19,7 @@ export async function PATCH(
 
   const { data: existing } = await supabaseAdmin
     .from("events")
-    .select("id, organizer_id, status")
+    .select("id, organizer_id, status, event_config")
     .eq("id", id)
     .maybeSingle();
 
@@ -60,6 +60,19 @@ export async function PATCH(
           ? sanitizeUrl(body[key])
           : body[key];
     }
+  }
+
+  if (body.promo_video_url !== undefined) {
+    const safeVideoUrl = sanitizeUrl(body.promo_video_url);
+    const baseCfg =
+      (existing.event_config as Record<string, unknown> | null) || {};
+    const bodyCfg =
+      (updateFields.event_config as Record<string, unknown> | undefined) || {};
+    updateFields.event_config = {
+      ...baseCfg,
+      ...bodyCfg,
+      promoVideoUrl: safeVideoUrl,
+    };
   }
 
   if (isAdmin) {

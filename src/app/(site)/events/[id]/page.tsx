@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { MapPin, Calendar, Share2, ExternalLink } from "lucide-react";
+import { MapPin, Calendar, Share2, Video } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import Footer from "@/components/ui/Footer";
 import BackButton from "@/components/ui/BackButton";
 import EventCheckoutClient from "@/components/events/EventCheckoutClient";
 import CinematicEventBackdrop from "@/components/events/CinematicEventBackdrop";
 import { getPublishedEventByIdOrSlug } from "@/lib/events-data";
+import { parsePromoVideoUrl } from "@/lib/promo-video";
 import { getSiteCms } from "@/lib/cms";
 import { formatKES } from "@/lib/format";
 import { sanitizeUrl, formatKenyanDateTime } from "@/lib/sanitize";
@@ -31,7 +32,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     : undefined;
 
   return {
-    title: `${event.title} — Tickets & Info | TicketProm`,
+    title: `${event.title} Tickets & Info | TicketProm`,
     description: event.desc,
     alternates: {
       canonical: canonicalUrl,
@@ -80,6 +81,7 @@ export default async function EventDetailPage({ params }: Props) {
 
   const faqs =
     event.faqs && event.faqs.length > 0 ? event.faqs : cms.faqs;
+  const promoVideo = parsePromoVideoUrl(event.promoVideoUrl);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -231,10 +233,10 @@ export default async function EventDetailPage({ params }: Props) {
                 href={mapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 text-xs font-semibold text-white no-underline transition"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-white/25 bg-white text-[#0b0d0c] hover:bg-white/90 text-xs font-bold no-underline transition shadow-sm"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                Venue Directions
+                <MapPin className="w-3.5 h-3.5 text-[#c8102e]" />
+                View Venue
               </a>
             </div>
           </div>
@@ -242,7 +244,7 @@ export default async function EventDetailPage({ params }: Props) {
           <EventCheckoutClient event={event} />
 
           {/* FAQs */}
-          <section className="card p-6 sm:p-8 mt-10 mb-10">
+          <section className="card p-6 sm:p-8 mt-10">
             <h2 className="text-xl font-bold mb-4">
               Frequently Asked Questions
             </h2>
@@ -259,6 +261,56 @@ export default async function EventDetailPage({ params }: Props) {
                 </div>
               ))}
             </div>
+          </section>
+
+          {/* Organizer Promotional Video */}
+          <section id="promo-video" className="card p-6 sm:p-8 mt-8 mb-10">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-2">
+                <Video className="w-5 h-5 text-[var(--a)]" />
+                <h2 className="text-xl font-bold m-0">Prom Video</h2>
+              </div>
+              <a
+                href="/dashboard?tab=events"
+                className="btn ghost text-xs !min-h-0 !py-1.5 !px-3.5"
+              >
+                {promoVideo ? "Manage in Organizer Hub" : "Add Promo Video"}
+              </a>
+            </div>
+            {promoVideo ? (
+              promoVideo.kind === "iframe" ? (
+                <div className="aspect-video w-full overflow-hidden rounded-2xl border border-[var(--line)] bg-black">
+                  <iframe
+                    src={promoVideo.embedUrl}
+                    title={`${event.title} promotional video`}
+                    className="w-full h-full border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+              ) : promoVideo.kind === "video" ? (
+                <video
+                  controls
+                  playsInline
+                  preload="metadata"
+                  src={promoVideo.srcUrl}
+                  className="w-full aspect-video rounded-2xl border border-[var(--line)] bg-black"
+                />
+              ) : (
+                <a
+                  href={promoVideo.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-gradient text-xs"
+                >
+                  Watch Promotional Video
+                </a>
+              )
+            ) : (
+              <p className="text-sm text-[var(--mute)] m-0">
+                No promotional video uploaded yet. Event organizers can attach a YouTube, Vimeo, or MP4 teaser video from the Organizer Dashboard.
+              </p>
+            )}
           </section>
         </div>
       </main>

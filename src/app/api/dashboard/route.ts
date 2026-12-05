@@ -21,7 +21,7 @@ export async function GET() {
     .from("events")
     .select(
       `id, slug, title, status, category, description, venue, county, starts_at, ends_at,
-       poster_url, promo_level, promo_until, event_format, stream_url, gate_instructions, rejection_reason,
+       poster_url, promo_level, promo_until, event_format, event_config, stream_url, gate_instructions, rejection_reason,
        ticket_tiers(id, name, price_kes, capacity, sold, reserved, perks, sales_start, sales_end, tier_type, tickets_per_unit, max_scans, seating_zone, group_discount_min_qty, group_discount_pct)`
     )
     .order("starts_at", { ascending: true });

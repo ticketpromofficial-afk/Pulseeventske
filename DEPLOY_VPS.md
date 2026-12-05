@@ -1,6 +1,6 @@
-# Pulse Events KE — VPS Production Deployment Guide
+# TicketProm — VPS Production Deployment Guide
 
-This guide walks through deploying **Pulse Events KE** on a fresh Ubuntu 24.04 VPS using **Docker Compose + Caddy (automatic HTTPS) + Supabase + Safaricom Daraja M-Pesa**.
+This guide walks through deploying **TicketProm** on a fresh Ubuntu 24.04 VPS using **Docker Compose + Caddy (automatic HTTPS) + Supabase + Safaricom Daraja M-Pesa**.
 
 ---
 
@@ -17,6 +17,7 @@ Run these SQL scripts in order in your **Supabase SQL Editor**:
 8. `supabase/migrations/009_payment_hardening.sql`
 9. `supabase/migrations/010_notifications_and_staff.sql`
 10. `supabase/migrations/011_marketing_and_analytics.sql`
+11. `supabase/migrations/012_sponsorship_payment.sql`
 
 This creates `site_settings`, `audit_logs`, `ticket_scans`, `event_staff`, `order_items`, `notification_logs`, the `event-posters` storage bucket, updated atomic RPCs (`reserve_tickets`, `reserve_order_items`, `confirm_reservation`, `release_tier_reservation`, `release_order_items_reservation`, `refund_order`, `expire_stale_orders`, `check_in_ticket`, `get_platform_kpis`), and strict RLS policies.
 
@@ -37,7 +38,7 @@ curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker $USER
 ```
 
-Point your domain DNS `A` record (e.g. `pulseevents.co.ke`) to your VPS IP address.
+Point your domain DNS `A` record (`ticketprom.co.ke` & `www.ticketprom.co.ke`) to your VPS IP address.
 
 ---
 
@@ -53,16 +54,16 @@ nano .env
 ```
 
 Set all required production values in `.env`:
-- `NEXT_PUBLIC_BASE_URL=https://yourdomain.com`
-- `APP_DOMAIN=yourdomain.com`
+- `NEXT_PUBLIC_BASE_URL=https://ticketprom.co.ke`
+- `APP_DOMAIN=ticketprom.co.ke`
 - `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY`
 - `TICKET_SIGNING_SECRET` (at least 32 random characters: `openssl rand -hex 32`)
 - `CRON_SECRET` (`openssl rand -hex 24`)
-- `MPESA_ENV=production` + your live Safaricom Daraja `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_URL=https://yourdomain.com/api/mpesa/callback`, `MPESA_CALLBACK_SECRET`
+- `MPESA_ENV=production` + your live Safaricom Daraja `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_URL=https://ticketprom.co.ke/api/mpesa/callback`, `MPESA_CALLBACK_SECRET`
 - `AFRICASTALKING_API_KEY`, `AFRICASTALKING_USERNAME`, `AFRICASTALKING_SENDER_ID`
 - `EMAIL_FROM` + either `RESEND_API_KEY` or `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` (transactional email passes)
 - `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_FULL_NAME`
-- `ADMIN_ACCESS_KEY` (64-hex-char secret used to unlock `/admin/access`)
+- `ADMIN_ACCESS_KEY` (secret key used at `/admin/access` and admin account creation)
 - `SUPABASE_DB_URL` (optional, for automated daily `pg_dump` backups via `scripts/backup-db.sh`)
 
 ---
@@ -86,18 +87,18 @@ docker compose up -d --build
 Verify health:
 ```bash
 docker compose ps
-curl -s https://yourdomain.com/api/health
+curl -s https://ticketprom.co.ke/api/health
 ```
 
 ---
 
 ## 6. Post-Deploy Checklist
-1. Sign in at `https://yourdomain.com/login` with your seeded admin credentials.
+1. Sign in at `https://ticketprom.co.ke/admin/access` or `https://ticketprom.co.ke/login`.
 2. Open `/admin` → **Site CMS** tab: verify Hero, About, Promotion pricing, and turn **off** `Allow Simulated Demo M-Pesa` once live Daraja credentials are active.
 3. Open `/admin` → **Users & Roles** tab (or organizer `/dashboard` → **Gate Staff & Scans**) to add Gate Staff (`gate_staff`) and Organizer (`organizer`) accounts.
 4. On gate devices, open `/scanner`, select the active event, and sync offline manifests before doors open so tickets verify even if venue connectivity drops.
 5. Configure cron jobs on the VPS:
    - Order expiry & abandoned-recovery nudge (every minute):
-     `* * * * * curl -s -H "Authorization: Bearer $CRON_SECRET" https://yourdomain.com/api/orders/expire >/dev/null`
+     `* * * * * curl -s -H "Authorization: Bearer $CRON_SECRET" https://ticketprom.co.ke/api/orders/expire >/dev/null`
    - Daily PostgreSQL backup with 14-day retention (`scripts/backup-db.sh`):
      `30 2 * * * SUPABASE_DB_URL="$SUPABASE_DB_URL" /bin/bash /opt/ticket-promo/scripts/backup-db.sh >> /var/log/pulse-backup.log 2>&1`

@@ -206,14 +206,14 @@ describe("Phases 2-6 Universal Engine, Notifications, PDF & Route Guards", () =>
       dateLabel: "Sat 19 Dec 2026",
       receiptNumber: "MP123ABC",
       amountKes: 3000,
-      orderUrl: "https://pulseevents.co.ke/orders/ord-123?t=tok",
+      orderUrl: "https://ticketprom.co.ke/orders/ord-123?t=tok",
       streamUrl: "https://stream.example.com/private-room",
       tickets: [
         {
           code: "TKT-AAA111222333",
           tierName: "VIP",
           seatLabel: "Row A-1",
-          passUrl: "https://pulseevents.co.ke/tickets/TKT-AAA111222333?t=ptok",
+          passUrl: "https://ticketprom.co.ke/tickets/TKT-AAA111222333?t=ptok",
         },
       ],
     });
@@ -382,11 +382,14 @@ describe("Phases 2-6 Universal Engine, Notifications, PDF & Route Guards", () =>
     expect(homeSource).toContain('/dashboard?action=create');
     expect(homeSource).toContain("new AbortController()");
     expect(homeSource).toContain("ac.abort()");
-    expect(homeSource).toContain("BG.destroy()");
-    expect(homeSource).toContain("SPONSORSHIP_FEE_KES");
+    expect(homeSource).not.toContain('id="dv"');
+    expect(homeSource).not.toContain("#event-");
+    expect(homeSource).not.toContain("KES 1,000");
+    expect(homeSource).not.toContain("—");
+    expect(homeSource).toContain('href="/events/');
   });
 
-  test("POST /api/sponsorships initiates M-Pesa KES 1,000 fee and validates Kenyan phone", async () => {
+  test("POST /api/sponsorships initiates background KES 1,000 M-Pesa charge without exposing fee copy in UI", async () => {
     vi.resetModules();
     vi.doMock("../src/lib/supabase/admin", () => ({
       supabaseAdmin: null,
@@ -457,6 +460,25 @@ describe("Phases 2-6 Universal Engine, Notifications, PDF & Route Guards", () =>
     vi.doUnmock("../src/lib/supabase/admin");
     vi.doUnmock("../src/lib/auth");
     vi.doUnmock("../src/lib/cms");
+  });
+
+  test("parsePromoVideoUrl supports YouTube, Vimeo, and MP4 URLs and blocks unsafe schemes", async () => {
+    const { parsePromoVideoUrl } = await import("../src/lib/promo-video");
+    expect(parsePromoVideoUrl("https://youtu.be/dQw4w9WgXcQ")).toEqual({
+      kind: "iframe",
+      provider: "youtube",
+      embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0",
+    });
+    expect(parsePromoVideoUrl("https://vimeo.com/123456789")).toEqual({
+      kind: "iframe",
+      provider: "vimeo",
+      embedUrl: "https://player.vimeo.com/video/123456789",
+    });
+    expect(parsePromoVideoUrl("https://cdn.ticketprom.co.ke/teaser.mp4")).toEqual({
+      kind: "video",
+      srcUrl: "https://cdn.ticketprom.co.ke/teaser.mp4",
+    });
+    expect(parsePromoVideoUrl("javascript:alert(1)")).toBeNull();
   });
 
   test("GET /api/orders/expire enforces CRON_SECRET for Vercel Cron and resolves Vercel M-Pesa callback", async () => {
@@ -530,5 +552,66 @@ describe("Phases 2-6 Universal Engine, Notifications, PDF & Route Guards", () =>
     expect(rb.sitemap).toMatch(/\/sitemap\.xml$/);
 
     vi.doUnmock("../src/lib/supabase/admin");
+  });
+
+  test("Admin access key validates Tickopromio@2030, gates /api/admin/register, and homepage copy avoids technical plumbing jargon", async () => {
+    vi.resetModules();
+    const prevKey = process.env.ADMIN_ACCESS_KEY;
+    process.env.ADMIN_ACCESS_KEY = "Tickopromio@2030";
+
+    const { verifyAdminKey } = await import("../src/lib/admin-gate");
+    expect(verifyAdminKey("Tickopromio@2030")).toBe(true);
+    expect(verifyAdminKey("wrong-key-2030")).toBe(false);
+
+    vi.doMock("../src/lib/supabase/admin", () => ({
+      supabaseAdmin: null,
+    }));
+    vi.doMock("../src/lib/auth", () => ({
+      logAudit: async () => {},
+      requireRole: async () => ({
+        errorResponse: new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 }),
+      }),
+    }));
+
+    const { POST: postAdminRegister } = await import("../src/app/api/admin/register/route");
+    const badRegReq = new NextRequest("http://localhost/api/admin/register", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "127.0.0.55" },
+      body: JSON.stringify({
+        fullName: "Admin User",
+        email: "admin@ticketprom.co.ke",
+        password: "StrongPassword123!",
+        accessKey: "wrong-access-key",
+      }),
+    });
+    expect((await postAdminRegister(badRegReq)).status).toBe(403);
+
+    const { DEFAULT_CMS } = await import("../src/lib/cms");
+    expect(DEFAULT_CMS.about.contactEmail).toBe("hello@ticketprom.co.ke");
+    expect(DEFAULT_CMS.footer.brandName).toBe("TicketProm");
+
+    const fs = await import("fs");
+    const path = await import("path");
+    const homeSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/PulseExactApp.tsx"),
+      "utf8"
+    );
+    expect(homeSource).not.toContain("Pay with M-Pesa");
+    expect(homeSource).not.toContain("charged via M-Pesa STK Push");
+    expect(homeSource).toContain("Submit Pitch");
+
+    const eventPageSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/(site)/events/[id]/page.tsx"),
+      "utf8"
+    );
+    expect(eventPageSource).toContain("View Venue");
+    expect(eventPageSource).toContain("Prom Video");
+    expect(eventPageSource).not.toContain("(Map)");
+    expect(eventPageSource).not.toContain("Lite mode");
+
+    if (prevKey === undefined) delete process.env.ADMIN_ACCESS_KEY;
+    else process.env.ADMIN_ACCESS_KEY = prevKey;
+    vi.doUnmock("../src/lib/supabase/admin");
+    vi.doUnmock("../src/lib/auth");
   });
 });

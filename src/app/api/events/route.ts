@@ -87,9 +87,12 @@ export async function POST(req: NextRequest) {
       email,
       tiers,
       posterUrl,
+      promoVideoUrl,
+      event_format,
     } = body;
 
     const safePosterUrl = sanitizeUrl(posterUrl);
+    const safePromoVideoUrl = sanitizeUrl(promoVideoUrl);
 
     if (!title || !cat || !venue) {
       return NextResponse.json(
@@ -155,6 +158,8 @@ export async function POST(req: NextRequest) {
           theme_hue: hue,
           status: initialStatus,
           promo_level: 0,
+          event_format: event_format || "in_person",
+          event_config: safePromoVideoUrl ? { promoVideoUrl: safePromoVideoUrl } : {},
           submitted_by_email: email || auth?.user.email || null,
         })
         .select()

@@ -20,11 +20,12 @@ In **Vercel Project Settings -> Environment Variables** (Production & Preview), 
 - `NEXT_PUBLIC_SUPABASE_URL` — your Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) — Supabase publishable/anon key
 - `SUPABASE_SERVICE_ROLE_KEY` — Supabase secret/service-role key (`sb_secret_...` or JWT service key; keep server-only)
-- `NEXT_PUBLIC_BASE_URL` — canonical public domain (e.g., `https://ticketprom.co.ke` or your `https://<project>.vercel.app` URL)
+- `NEXT_PUBLIC_BASE_URL` — canonical public domain (`https://ticketprom.co.ke` or your `https://<project>.vercel.app` URL)
 
 ### Security & Signing Secrets (generate long random 32+ char strings)
 - `TICKET_SIGNING_SECRET` — HMAC secret for QR ticket & order access tokens
 - `CRON_SECRET` — bearer token verified by `/api/orders/expire` (Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` when set)
+- `ADMIN_ACCESS_KEY` — Admin Portal access key used on `/admin/access` and admin account creation (defaults to `Tickopromio@2030` if unset)
 
 ### M-Pesa Daraja (Production or Sandbox)
 - `MPESA_ENV` — `production` or `sandbox`

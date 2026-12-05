@@ -26,6 +26,7 @@ export default function AdminUsersTab({
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [role, setRole] = useState<UserRole>("gate_staff");
+  const [adminAccessKey, setAdminAccessKey] = useState("");
   const [creating, setCreating] = useState(false);
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -35,7 +36,7 @@ export default function AdminUsersTab({
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, fullName, role }),
+        body: JSON.stringify({ email, password, fullName, role, adminAccessKey }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to create user");
@@ -43,6 +44,7 @@ export default function AdminUsersTab({
       setEmail("");
       setPassword("");
       setFullName("");
+      setAdminAccessKey("");
       await onRefresh();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Failed to create user");
@@ -65,7 +67,7 @@ export default function AdminUsersTab({
 
   return (
     <div className="space-y-6">
-      <form onSubmit={handleCreate} className="panel !p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+      <form onSubmit={handleCreate} className="panel !p-5 grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
         <div>
           <label className="block text-xs text-[var(--mute)] mb-1">Full Name</label>
           <input
@@ -104,6 +106,18 @@ export default function AdminUsersTab({
             <option value="admin">Super Admin</option>
             <option value="buyer">Buyer</option>
           </select>
+        </div>
+        <div>
+          <label className="block text-xs text-[var(--mute)] mb-1">Admin Access Key</label>
+          <input
+            type="password"
+            required
+            autoComplete="off"
+            placeholder="Access key"
+            value={adminAccessKey}
+            onChange={(e) => setAdminAccessKey(e.target.value)}
+            className="font-mono"
+          />
         </div>
         <button type="submit" disabled={creating} className="btn text-xs font-bold">
           {creating ? "Creating…" : "+ Add Staff / User"}

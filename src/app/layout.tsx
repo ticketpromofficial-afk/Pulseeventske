@@ -20,11 +20,11 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "TicketProm — Live Events, M-Pesa Ticketing & Event Sponsors in Kenya",
+    default: "TicketProm: Live Events, Ticketing & Event Sponsors in Kenya",
     template: "%s | TicketProm",
   },
   description:
-    "Discover concerts, festivals, tech summits, and nightlife across Kenya. Get tickets in seconds with M-Pesa or apply for event sponsorship.",
+    "Discover concerts, festivals, tech summits, and nightlife across Kenya. Reserve event tickets in seconds or connect your event with sponsors.",
   keywords: [
     "Kenya events",
     "Nairobi concerts",
@@ -44,15 +44,15 @@ export const metadata: Metadata = {
     locale: "en_KE",
     url: siteUrl,
     siteName: "TicketProm",
-    title: "TicketProm — Live Events, M-Pesa Ticketing & Event Sponsors in Kenya",
+    title: "TicketProm: Live Events, Ticketing & Event Sponsors in Kenya",
     description:
-      "Discover concerts, festivals, tech summits, and nightlife across Kenya. Buy tickets instantly with M-Pesa STK Push.",
+      "Discover concerts, festivals, tech summits, and nightlife across Kenya and reserve your passes in seconds.",
   },
   twitter: {
     card: "summary_large_image",
-    title: "TicketProm — Live Events & M-Pesa Ticketing in Kenya",
+    title: "TicketProm: Live Events & Ticketing in Kenya",
     description:
-      "Discover concerts, festivals, tech summits, and nightlife across Kenya with instant M-Pesa QR ticketing.",
+      "Discover concerts, festivals, tech summits, and nightlife across Kenya with instant digital gate passes.",
   },
   robots: {
     index: true,

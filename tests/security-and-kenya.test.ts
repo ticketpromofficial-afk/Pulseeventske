@@ -4,8 +4,8 @@ import { matchesDateWindow, KENYAN_COUNTIES } from "../src/lib/events-data";
 
 describe("Security & Kenyan Market Helpers", () => {
   test("sanitizeUrl allows safe https/http/relative URLs and blocks XSS/CSS injection", () => {
-    expect(sanitizeUrl("https://cdn.pulseevents.co.ke/poster.jpg")).toBe(
-      "https://cdn.pulseevents.co.ke/poster.jpg"
+    expect(sanitizeUrl("https://cdn.ticketprom.co.ke/poster.jpg")).toBe(
+      "https://cdn.ticketprom.co.ke/poster.jpg"
     );
     expect(sanitizeUrl("/icons/icon-192.png")).toBe("/icons/icon-192.png");
     expect(sanitizeUrl("javascript:alert(1)")).toBeNull();

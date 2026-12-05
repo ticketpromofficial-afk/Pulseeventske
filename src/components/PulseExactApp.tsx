@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import * as THREE from "three";
-import { createCinematic3D } from "./cinematic3d";
 import ThemeToggle from "@/components/ui/ThemeToggle";
 import BrandLogo from "@/components/ui/BrandLogo";
 import PartnersMarquee from "@/components/home/PartnerLogos";
@@ -15,10 +14,7 @@ import {
   matchesDateWindow,
   type DateWindow,
 } from "@/lib/events-data";
-import {
-  SPONSORSHIP_CATEGORIES,
-  SPONSORSHIP_FEE_KES,
-} from "@/lib/sponsorships";
+import { SPONSORSHIP_CATEGORIES } from "@/lib/sponsorships";
 import { sanitizeUrl } from "@/lib/sanitize";
 
 interface AuthProfileState {
@@ -69,11 +65,7 @@ export default function PulseExactApp({
   const [spPitch, setSpPitch] = useState("");
   const [spBusy, setSpBusy] = useState(false);
   const [spDoneMsg, setSpDoneMsg] = useState("");
-  const [spPayCheckoutId, setSpPayCheckoutId] = useState("");
-  const [spPayStatus, setSpPayStatus] = useState<"" | "pending" | "paid" | "failed">("");
-  const [spPayReceipt, setSpPayReceipt] = useState("");
-  const [spPaySeconds, setSpPaySeconds] = useState(90);
-  const [spPayVerifying, setSpPayVerifying] = useState(false);
+  const [spCheckoutId, setSpCheckoutId] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -110,41 +102,33 @@ export default function PulseExactApp({
       .finally(() => {
         if (active) setAuthLoaded(true);
       });
-    return () => {
+      return () => {
       active = false;
     };
   }, []);
 
   useEffect(() => {
-    if (!spPayCheckoutId || spPayStatus !== "pending") return;
+    if (!spCheckoutId) return;
     let cancelled = false;
-
-    const countdown = setInterval(() => {
-      setSpPaySeconds((s) => (s > 0 ? s - 1 : 0));
-    }, 1000);
 
     const poll = setInterval(async () => {
       try {
         const res = await fetch(
-          `/api/orders/status?checkoutRequestId=${encodeURIComponent(spPayCheckoutId)}`
+          `/api/orders/status?checkoutRequestId=${encodeURIComponent(spCheckoutId)}`
         );
         if (!res.ok || cancelled) return;
         const data = await res.json();
         if (data.status === "paid") {
-          setSpPayStatus("paid");
-          setSpPayReceipt(data.mpesaReceipt || "CONFIRMED");
+          setSpCheckoutId("");
           setSpDoneMsg(
-            `KES ${SPONSORSHIP_FEE_KES.toLocaleString()} M-Pesa payment confirmed (Receipt: ${data.mpesaReceipt || "CONFIRMED"}). Our partnerships team will review brand matches within 48 hours.`
+            "Pitch confirmed. Our partnerships team reviews brand fit and responds within 48 hours."
           );
-          setSpTitle("");
-          setSpVenue("");
-          setSpDate("");
-          setSpDeckUrl("");
-          setSpPitch("");
-          toastRef.current("Sponsorship fee paid & application submitted!");
+          toastRef.current("Sponsorship pitch confirmed.");
         } else if (data.status === "failed" || data.status === "expired") {
-          setSpPayStatus("failed");
-          toastRef.current("M-Pesa sponsorship payment was cancelled or expired.");
+          setSpCheckoutId("");
+          setSpDoneMsg(
+            "Confirmation on your phone was not completed. Please submit again to resend."
+          );
         }
       } catch {
         // ignore transient poll failures
@@ -153,10 +137,9 @@ export default function PulseExactApp({
 
     return () => {
       cancelled = true;
-      clearInterval(countdown);
       clearInterval(poll);
     };
-  }, [spPayCheckoutId, spPayStatus]);
+  }, [spCheckoutId]);
 
   const isOrganizerReady =
     authUser?.role === "organizer" || authUser?.role === "admin";
@@ -175,8 +158,6 @@ export default function PulseExactApp({
     e.preventDefault();
     setSpBusy(true);
     setSpDoneMsg("");
-    setSpPayReceipt("");
-    setSpPayStatus("");
     try {
       const res = await fetch("/api/sponsorships", {
         method: "POST",
@@ -202,24 +183,22 @@ export default function PulseExactApp({
         throw new Error(data.error || "Could not submit sponsorship request.");
       }
 
+      setSpTitle("");
+      setSpVenue("");
+      setSpDate("");
+      setSpDeckUrl("");
+      setSpPitch("");
       if (data.checkoutRequestId) {
-        setSpPayCheckoutId(data.checkoutRequestId);
-        setSpPaySeconds(90);
-        setSpPayStatus("pending");
-        toastRef.current(
-          data.customerMessage ||
-            `M-Pesa prompt sent to ${spContactPhone} for KES ${SPONSORSHIP_FEE_KES.toLocaleString()}.`
-        );
-      } else {
-        setSpTitle("");
-        setSpVenue("");
-        setSpDate("");
-        setSpDeckUrl("");
-        setSpPitch("");
+        setSpCheckoutId(data.checkoutRequestId);
         setSpDoneMsg(
-          "Application received! Our partnerships team reviews brand matches within 48 hours."
+          "Pitch submitted. Check your phone to confirm, and our partnerships team will follow up within 48 hours."
         );
-        toastRef.current("Sponsorship application submitted!");
+        toastRef.current("Check your phone to confirm your submission.");
+      } else {
+        setSpDoneMsg(
+          "Pitch received. Our partnerships team reviews brand fit and responds within 48 hours."
+        );
+        toastRef.current("Sponsorship pitch submitted.");
       }
     } catch (err) {
       toastRef.current(
@@ -227,38 +206,6 @@ export default function PulseExactApp({
       );
     } finally {
       setSpBusy(false);
-    }
-  };
-
-  const handleVerifySponsorPayment = async () => {
-    if (!spPayCheckoutId) return;
-    setSpPayVerifying(true);
-    try {
-      const res = await fetch("/api/orders/verify-mpesa", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ checkoutRequestId: spPayCheckoutId }),
-      });
-      const data = await res.json();
-      if (data.status === "paid") {
-        setSpPayStatus("paid");
-        setSpPayReceipt(data.mpesaReceipt || "CONFIRMED");
-        setSpDoneMsg(
-          `KES ${SPONSORSHIP_FEE_KES.toLocaleString()} M-Pesa payment confirmed (Receipt: ${data.mpesaReceipt || "CONFIRMED"}). Our partnerships team will review brand matches within 48 hours.`
-        );
-        setSpTitle("");
-        setSpVenue("");
-        setSpDate("");
-        setSpDeckUrl("");
-        setSpPitch("");
-        toastRef.current("M-Pesa payment confirmed!");
-      } else {
-        toastRef.current(data.message || "Payment is still pending confirmation.");
-      }
-    } catch {
-      toastRef.current("Could not check M-Pesa status right now.");
-    } finally {
-      setSpPayVerifying(false);
     }
   };
 
@@ -321,7 +268,6 @@ export default function PulseExactApp({
           if (data?.success && Array.isArray(data.events)) {
             events = data.events;
             render();
-            if (BG.isOpen()) show();
           }
         })
         .catch(() => {});
@@ -339,12 +285,6 @@ export default function PulseExactApp({
       }, 3800);
     }
     toastRef.current = toast;
-
-    const KENYA_TILE_GRADIENTS = [
-      "linear-gradient(135deg, rgba(200,16,46,0.48), rgba(11,13,12,0.92))",
-      "linear-gradient(135deg, rgba(248,246,240,0.22), rgba(11,13,12,0.92))",
-      "linear-gradient(135deg, rgba(0,107,63,0.48), rgba(11,13,12,0.92))",
-    ];
 
     const min = (e: PulseEvent) =>
       e.tiers.length > 0 ? Math.min(...e.tiers.map((t) => t.p)) : 0;
@@ -383,7 +323,7 @@ export default function PulseExactApp({
             const safePoster = sanitizeUrl(e.posterUrl);
             const badgeText =
               e.promo >= 2 ? "Featured" : e.promo === 1 ? "Boosted" : "Upcoming";
-            return `<a class="feat-marquee-card" href="#event-${esc(e.id)}">
+            return `<a class="feat-marquee-card" href="/events/${esc(e.slug || e.id)}">
               <div class="kenya-ribbon"></div>
               <div class="${safePoster ? "" : "kenya-flag-cover"}" style="height:120px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;color:#ffffff;${
                 safePoster
@@ -458,12 +398,12 @@ export default function PulseExactApp({
                   .map((t) => `${esc(t.n)} KES ${f(t.p)}`)
                   .join(
                     ", "
-                  )}</span><div class="row" style="margin-top:4px"><a class="btn ghost" href="/events/${esc(
+                  )}</span></div><div class="row"><button class="btn ghost" data-m="1" aria-expanded="false">Details</button><a class="btn" href="/events/${esc(
                   e.slug || e.id
-                )}" style="font-size:12px;padding:6px 12px;min-height:34px">Full Event Page</a></div></div><div class="row"><button class="btn ghost" data-m="1" aria-expanded="false">Details</button><button class="btn" data-o="1">Get Tickets</button></div></div></article>`;
+                )}">Get Tickets</a></div></div></article>`;
               })
               .join("")
-          : '<p class="lead">Nothing under this filter right now — try another county or date.</p>';
+          : '<p class="lead">Nothing under this filter right now. Try another county or date.</p>';
       }
     }
 
@@ -517,180 +457,10 @@ export default function PulseExactApp({
           const op = a.classList.toggle("open");
           m.textContent = op ? "Show less" : "Details";
           m.setAttribute("aria-expanded", String(op));
-          return;
-        }
-        if ((e.target as HTMLElement).closest("[data-o]")) {
-          window.location.hash = `event-${a.dataset.id}`;
         }
       },
       sig
     );
-
-    /* ── 3D Ultra-Realistic Cinematic Backgrounds ── */
-    const BG = createCinematic3D(
-      $("#bgw")!,
-      $("#bg2") as HTMLCanvasElement,
-      $("#gl"),
-      $("#dv")
-    );
-
-    /* ── Show Event Modal Page (Back-button friendly via URL hash) ── */
-    function show() {
-      const m = window.location.hash.match(/^#event-([a-zA-Z0-9_-]+)$/);
-      const e = m ? byId(m[1]) : undefined;
-      const d = $("#dv");
-      if (!d) return;
-
-      if (!e) {
-        d.hidden = true;
-        BG.off();
-        return;
-      }
-
-      d.hidden = false;
-      d.scrollTop = 0;
-      BG.on(e);
-
-      const safePoster = sanitizeUrl(e.posterUrl);
-      const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-        `${e.venue}, ${e.county || "Kenya"}`
-      )}`;
-      const faqsHtml = cms.faqs
-        .map(
-          (fq) =>
-            `<details style="border-bottom:1px solid rgba(255,255,255,.14);padding:10px 0"><summary style="cursor:pointer;font-weight:600">${esc(
-              fq.question
-            )}</summary><p style="margin:6px 0 0;color:#c7d0ca;font-size:14px">${esc(
-              fq.answer
-            )}</p></details>`
-        )
-        .join("");
-
-      const dvin = $("#dvin");
-      if (dvin) {
-        dvin.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><button class="btn ghost" id="close" style="color:#fff;border-color:rgba(255,255,255,.25)">← Back</button><div class="row" style="margin:0"><a class="btn ghost" style="color:#fff;border-color:rgba(255,255,255,.25)" href="/api/events/${esc(
-          e.slug || e.id
-        )}/ics">Save Date (.ics)</a><a class="btn ghost" style="color:#fff;border-color:rgba(255,255,255,.25)" href="/events/${esc(
-          e.slug || e.id
-        )}">Full Page</a></div></div><div class="row" style="margin-top:22px"><span class="chip" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.2)">${esc(
-          e.cat
-        )}</span>${
-          e.promo
-            ? '<span class="chip" style="background:#fff;color:#0b0d0c">Featured</span>'
-            : ""
-        }</div><h2 style="color:#fff">${esc(
-          e.title
-        )}</h2><div class="row"><span class="chip" style="background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.2)">${esc(
-          e.date
-        )}</span><a class="chip" href="${esc(
-          mapsUrl
-        )}" target="_blank" rel="noopener noreferrer" style="background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.2);text-decoration:none">${esc(
-          e.venue
-        )} (Map)</a></div><p class="lead">${esc(e.desc || "")}</p>${
-          safePoster
-            ? `<div class="panel" style="padding:0;overflow:hidden"><div class="kenya-ribbon"></div><img src="${esc(
-                safePoster
-              )}" alt="${esc(
-                e.title
-              )}" style="width:100%;max-height:320px;object-fit:cover;display:block" /></div>`
-            : ""
-        }<h3 style="color:#fff;margin-top:22px">Highlights</h3><div class="tiles">${(
-          e.desc || ""
-        )
-          .split(". ")
-          .filter(Boolean)
-          .concat([e.venue, e.date])
-          .slice(0, 3)
-          .map(
-            (t, i) =>
-              `<div class="tile" style="background:${
-                KENYA_TILE_GRADIENTS[i % KENYA_TILE_GRADIENTS.length]
-              }">${esc(t.replace(/\.$/, ""))}</div>`
-          )
-          .join(
-            ""
-          )}</div><div class="panel"><div class="kenya-ribbon" style="margin-bottom:10px;border-radius:4px"></div>${e.tiers
-          .map(
-            (t, i) =>
-              `<div class="tier"><div><b>${esc(t.n)}</b><div class="left">${
-                t.l > 0 ? `${f(t.l)} passes remaining` : "Sold out"
-              }</div></div><span class="p">KES ${f(
-                t.p
-              )}</span><button class="btn buy" data-i="${i}"${
-                t.l > 0 ? "" : " disabled"
-              }>${t.l > 0 ? "Pay with M-Pesa" : "Sold Out"}</button></div>`
-          )
-          .join(
-            ""
-          )}</div><div class="panel" style="margin-top:16px"><h3>Frequently Asked Questions</h3>${faqsHtml}</div><div class="row" style="margin-top:20px"><button class="btn ghost" id="wa" style="color:#fff;border-color:rgba(255,255,255,.25)">Share on WhatsApp</button><button class="btn ghost" id="lite" style="color:#fff;border-color:rgba(255,255,255,.25)">Lite mode: ${
-          BG.isLite() ? "on" : "off"
-        }</button><a class="btn ghost" href="#promote" id="pr" style="color:#fff;border-color:rgba(255,255,255,.25)">Boost this event</a></div>`;
-      }
-      d.dataset.id = e.id;
-    }
-
-    $("#dv")?.addEventListener(
-      "click",
-      (ev) => {
-        const dvEl = $("#dv");
-        const e = dvEl?.dataset.id ? byId(dvEl.dataset.id) : undefined;
-        if (!e) return;
-
-        const target = ev.target as HTMLElement;
-        if (target.closest("#close")) {
-          if (window.history.length > 1) {
-            window.history.back();
-          } else {
-            window.location.hash = "events";
-          }
-        }
-        if (target.closest("#lite")) {
-          const lo = BG.lite();
-          const liteBtn = target.closest("#lite");
-          if (liteBtn) liteBtn.textContent = `Lite mode: ${lo ? "on" : "off"}`;
-        }
-        const b = target.closest(".buy") as HTMLElement | null;
-        if (b && b.dataset.i) {
-          const t = e.tiers[+b.dataset.i];
-          pay({
-            mode: "ticket",
-            label: `${e.title} — ${t.n}`,
-            unitAmount: t.p,
-            maxQty: Math.min(10, Math.max(1, t.l)),
-            eventId: e.id,
-            tierId: t.id,
-            tierName: t.n,
-            onSuccess: (receipt) => {
-              show();
-              toast(`Sorted! M-Pesa receipt ${receipt || "CONFIRMED"}. Pass issued.`);
-              syncEvents();
-            },
-          });
-        }
-        if (target.closest("#wa")) {
-          const m = `Check out ${e.title} (${e.date}, ${e.venue}) on TicketProm: ${window.location.href}`;
-          try {
-            navigator.clipboard.writeText(m);
-          } catch {
-            // ignore
-          }
-          try {
-            window.open(`https://wa.me/?text=${encodeURIComponent(m)}`, "_blank");
-          } catch {
-            // ignore
-          }
-          toast("WhatsApp invite ready to share.");
-        }
-        if (target.closest("#pr")) {
-          const psel = $("#psel") as HTMLSelectElement | null;
-          if (psel) psel.value = e.id;
-          if (dvEl) dvEl.hidden = true;
-        }
-      },
-      sig
-    );
-
-    window.addEventListener("hashchange", show, sig);
 
     /* ── Real-Time M-Pesa Daraja & Supabase Checkout Flow ── */
     interface PayConfig {
@@ -745,7 +515,7 @@ export default function PulseExactApp({
               <span style="display:inline-flex;align-items:center;justify-content:center;background:#ffffff;border:1px solid rgba(11,13,12,0.12);border-radius:8px;padding:3px 7px;height:26px">
                 <img src="/brands/mpesa.svg" alt="M-Pesa" style="height:18px;width:auto;display:block" />
               </span>
-              <span class="chip" style="font-size:11px;padding:2px 10px">Lipa na M-Pesa</span>
+              <span class="chip" style="font-size:11px;padding:2px 10px">Express Checkout</span>
             </div>
             <h3 id="mt" style="font-family:'JetBrains Mono',monospace;font-weight:800;font-size:19px;margin:0;line-height:1.2">${esc(
               config.label
@@ -763,7 +533,7 @@ export default function PulseExactApp({
                       (_, i) =>
                         `<option value="${i + 1}">${i + 1} ${
                           i === 0 ? "pass" : "passes"
-                        } — KES ${f(config.unitAmount * (i + 1))}</option>`
+                        } (KES ${f(config.unitAmount * (i + 1))})</option>`
                     )
                     .join("")}
                 </select>
@@ -779,7 +549,7 @@ export default function PulseExactApp({
             : ""
         }
         <label style="display:grid;gap:6px;font-size:13px;color:var(--mute);margin-top:4px">
-          M-Pesa mobile number
+          Phone number for confirmation
           <input id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="0712 345 678" value="${esc(
             savedPhone
           )}" style="width:100%" />
@@ -793,7 +563,7 @@ export default function PulseExactApp({
             : ""
         }
         <div id="me" style="color:var(--a);font-size:13px;min-height:18px;line-height:1.4"></div>
-        <button class="btn" id="go" style="width:100%;font-weight:700">Pay KES ${f(
+        <button class="btn" id="go" style="width:100%;font-weight:700">Complete Order: KES ${f(
           config.unitAmount
         )}</button>
       `;
@@ -809,7 +579,7 @@ export default function PulseExactApp({
       const refreshBtnAmt = () => {
         const q = Number(qtySel?.value || 1);
         const total = Math.max(0, config.unitAmount * q - appliedDiscount);
-        if (goBtn) goBtn.textContent = `Pay KES ${f(total)}`;
+        if (goBtn) goBtn.textContent = `Complete Order: KES ${f(total)}`;
       };
 
       qtySel?.addEventListener("change", () => {
@@ -883,7 +653,7 @@ export default function PulseExactApp({
         }
         if (goBtn) {
           goBtn.disabled = true;
-          goBtn.textContent = "Sending M-Pesa prompt…";
+          goBtn.textContent = "Confirming on your phone…";
         }
 
         try {
@@ -934,7 +704,7 @@ export default function PulseExactApp({
           if (me) me.textContent = err instanceof Error ? err.message : "Checkout error.";
           if (goBtn) {
             goBtn.disabled = false;
-            goBtn.textContent = `Lock In Spot • KES ${f(totalAmt)}`;
+            goBtn.textContent = `Complete Order: KES ${f(totalAmt)}`;
           }
         }
       });
@@ -949,7 +719,7 @@ export default function PulseExactApp({
       const mpBox = $("#mp-box");
       if (!mpBox) return;
 
-      toast(`Check your phone (${phone}) — enter your M-Pesa PIN.`);
+      toast(`Check your phone (${phone}) and enter your PIN.`);
 
       mpBox.innerHTML = `
         <div style="text-align:center;display:grid;gap:14px;padding:8px 0">
@@ -991,7 +761,7 @@ export default function PulseExactApp({
             renderPaidSuccess(vData, config);
           } else {
             verifyBtn.disabled = false;
-            verifyBtn.textContent = "Still pending — tap to re-check";
+            verifyBtn.textContent = "Still pending. Tap to re-check";
           }
         } catch {
           verifyBtn.disabled = false;
@@ -1197,10 +967,9 @@ export default function PulseExactApp({
     );
 
     render();
-    show();
     syncEvents();
 
-    /* ── 3D Kenyan Flag Tunnel in Three.js (Light White & Dark Obsidian reactive) ── */
+    /* ── 3D Kenyan Flag Tunnel & Floating Droplets in Three.js ── */
     const cv = $("#gl") as HTMLCanvasElement | null;
     let R: THREE.WebGLRenderer | null = null;
     let animId: number;
@@ -1217,6 +986,11 @@ export default function PulseExactApp({
         R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         const S = new THREE.Scene();
 
+        S.add(new THREE.AmbientLight(0xffffff, 0.95));
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+        keyLight.position.set(12, 18, 24);
+        S.add(keyLight);
+
         const isDark = () =>
           document.documentElement.getAttribute("data-theme") === "dark";
 
@@ -1224,13 +998,13 @@ export default function PulseExactApp({
           const dark = isDark();
           const bgHex = dark ? 0x090b0a : 0xffffff;
           S.background = new THREE.Color(bgHex);
-          S.fog = new THREE.FogExp2(bgHex, dark ? 0.012 : 0.0072);
+          S.fog = new THREE.FogExp2(bgHex, dark ? 0.011 : 0.0046);
         };
         applySceneTheme();
 
         const C = new THREE.PerspectiveCamera(70, 1, 0.1, 600);
         const LEN = 420;
-        const N = 56;
+        const N = 60;
         const rings: THREE.Mesh[] = [];
         const beams: THREE.Mesh[] = [];
 
@@ -1241,11 +1015,11 @@ export default function PulseExactApp({
         const pal = getPalette();
         for (let i = 0; i < N; i++) {
           const r = new THREE.Mesh(
-            new THREE.TorusGeometry(9 + Math.sin(i * 0.7) * 1.5, 0.085, 8, 72),
+            new THREE.TorusGeometry(9 + Math.sin(i * 0.7) * 1.5, 0.115, 10, 72),
             new THREE.MeshBasicMaterial({
               color: pal[i % pal.length],
               transparent: true,
-              opacity: isDark() ? 0.68 : 0.62,
+              opacity: isDark() ? 0.7 : 0.84,
             })
           );
           r.position.z = -i * (LEN / N);
@@ -1254,7 +1028,24 @@ export default function PulseExactApp({
           rings.push(r);
         }
 
-        const pc = 1400;
+        // Soft circular droplet sprite texture for point particles
+        const dropCanvas = document.createElement("canvas");
+        dropCanvas.width = 64;
+        dropCanvas.height = 64;
+        const dctx = dropCanvas.getContext("2d");
+        if (dctx) {
+          const grad = dctx.createRadialGradient(24, 22, 2, 32, 32, 28);
+          grad.addColorStop(0, "rgba(255,255,255,1)");
+          grad.addColorStop(0.55, "rgba(255,255,255,0.92)");
+          grad.addColorStop(1, "rgba(255,255,255,0)");
+          dctx.fillStyle = grad;
+          dctx.beginPath();
+          dctx.arc(32, 32, 28, 0, Math.PI * 2);
+          dctx.fill();
+        }
+        const dropTex = new THREE.CanvasTexture(dropCanvas);
+
+        const pc = 1600;
         const pp = new Float32Array(pc * 3);
         const pColors = new Float32Array(pc * 3);
         const tmpC = new THREE.Color();
@@ -1271,7 +1062,7 @@ export default function PulseExactApp({
 
         for (let j = 0; j < pc; j++) {
           const a = Math.random() * 6.283;
-          const rd = 3 + Math.random() * 16;
+          const rd = 3 + Math.random() * 17;
           pp[j * 3] = Math.cos(a) * rd;
           pp[j * 3 + 1] = Math.sin(a) * rd;
           pp[j * 3 + 2] = -Math.random() * LEN;
@@ -1282,21 +1073,65 @@ export default function PulseExactApp({
         refreshParticleColors();
 
         const pm = new THREE.PointsMaterial({
-          size: isDark() ? 0.15 : 0.22,
+          size: isDark() ? 0.24 : 0.38,
+          map: dropTex,
+          alphaTest: 0.04,
           transparent: true,
-          opacity: isDark() ? 0.72 : 0.78,
+          opacity: isDark() ? 0.8 : 0.92,
           vertexColors: true,
           depthWrite: false,
         });
         S.add(new THREE.Points(pg, pm));
 
+        // 3D liquid droplet meshes suspended around the tunnel
+        const dropPts: THREE.Vector2[] = [];
+        for (let s = 0; s <= 14; s++) {
+          const t = s / 14;
+          const rad = Math.sin(t * Math.PI) * (1 - t * 0.42) * 0.44;
+          const yy = (0.5 - t) * 1.25;
+          dropPts.push(new THREE.Vector2(Math.max(0.001, rad), yy));
+        }
+        const dropletGeo = new THREE.LatheGeometry(dropPts, 18);
+        const droplets: {
+          mesh: THREE.Mesh;
+          baseY: number;
+          phase: number;
+          speed: number;
+        }[] = [];
+
+        for (let dIdx = 0; dIdx < 56; dIdx++) {
+          const angle = Math.random() * Math.PI * 2;
+          const rad = 6.2 + Math.random() * 11.5;
+          const dMat = new THREE.MeshPhongMaterial({
+            color: pal[dIdx % pal.length],
+            specular: 0xffffff,
+            shininess: 95,
+            transparent: true,
+            opacity: isDark() ? 0.82 : 0.9,
+          });
+          const drop = new THREE.Mesh(dropletGeo, dMat);
+          const sc = 0.65 + Math.random() * 1.15;
+          drop.scale.setScalar(sc);
+          const bx = Math.cos(angle) * rad;
+          const by = Math.sin(angle) * rad;
+          const bz = -10 - Math.random() * (LEN - 20);
+          drop.position.set(bx, by, bz);
+          S.add(drop);
+          droplets.push({
+            mesh: drop,
+            baseY: by,
+            phase: Math.random() * Math.PI * 2,
+            speed: 0.6 + Math.random() * 0.9,
+          });
+        }
+
         for (let k = 0; k < 7; k++) {
           const b = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.15, 2.6, 60, 16, 1, true),
+            new THREE.CylinderGeometry(0.15, 2.8, 60, 16, 1, true),
             new THREE.MeshBasicMaterial({
               color: pal[k % pal.length],
               transparent: true,
-              opacity: isDark() ? 0.14 : 0.12,
+              opacity: isDark() ? 0.14 : 0.18,
               depthWrite: false,
               side: THREE.DoubleSide,
             })
@@ -1313,15 +1148,20 @@ export default function PulseExactApp({
           rings.forEach((r, idx) => {
             const m = r.material as THREE.MeshBasicMaterial;
             m.color.setHex(curPal[idx % curPal.length]);
-            m.opacity = dark ? 0.68 : 0.62;
+            m.opacity = dark ? 0.7 : 0.84;
           });
-          pm.size = dark ? 0.15 : 0.22;
-          pm.opacity = dark ? 0.72 : 0.78;
+          pm.size = dark ? 0.24 : 0.38;
+          pm.opacity = dark ? 0.8 : 0.92;
           refreshParticleColors();
+          droplets.forEach((d, idx) => {
+            const dm = d.mesh.material as THREE.MeshPhongMaterial;
+            dm.color.setHex(curPal[idx % curPal.length]);
+            dm.opacity = dark ? 0.82 : 0.9;
+          });
           beams.forEach((b, idx) => {
             const bm = b.material as THREE.MeshBasicMaterial;
             bm.color.setHex(curPal[idx % curPal.length]);
-            bm.opacity = dark ? 0.14 : 0.12;
+            bm.opacity = dark ? 0.14 : 0.18;
           });
         });
         themeObserver.observe(document.documentElement, {
@@ -1358,10 +1198,6 @@ export default function PulseExactApp({
         window.addEventListener("pointermove", onPointerMove, sig);
 
         const frame = () => {
-          if (BG.isOpen()) {
-            animId = requestAnimationFrame(frame);
-            return;
-          }
           const t = (performance.now() - t0) / 1000;
           cur += (prog - cur) * 0.06;
 
@@ -1381,6 +1217,12 @@ export default function PulseExactApp({
             r.scale.set(s, s, 1);
           });
 
+          droplets.forEach((d) => {
+            d.mesh.position.y = d.baseY + Math.sin(t * d.speed + d.phase) * 0.65;
+            d.mesh.rotation.y = t * 0.4 + d.phase;
+            d.mesh.rotation.z = Math.sin(t * 0.7 + d.phase) * 0.14;
+          });
+
           beams.forEach((b, i) => {
             b.rotation.z = Math.sin(t * 0.8 + i) * 0.35;
           });
@@ -1397,7 +1239,6 @@ export default function PulseExactApp({
       cancelAnimationFrame(animId);
       cleanupCheckout();
       themeObserver?.disconnect();
-      BG.destroy();
       R?.dispose();
     };
   }, [cms]);
@@ -1406,12 +1247,6 @@ export default function PulseExactApp({
     <div ref={rootRef} className="pulse-home">
       <canvas id="gl" aria-hidden="true"></canvas>
       <div className="shade"></div>
-
-      <div id="bgw" className="bgw" hidden>
-        <canvas id="bg2" aria-hidden="true"></canvas>
-        <div className="g2"></div>
-        <div className="v2"></div>
-      </div>
 
       {/* Navigation */}
       <nav>
@@ -1445,7 +1280,7 @@ export default function PulseExactApp({
           <div className="kenya-ribbon" style={{ maxWidth: "180px", borderRadius: "99px", marginBottom: "16px" }} />
           {cms.platform.maintenanceMode && (
             <div className="chip" style={{ borderColor: "var(--a)", color: "var(--a)", marginBottom: "12px" }}>
-              Scheduled maintenance in progress — some features may be limited.
+              Scheduled maintenance in progress. Some features may be limited.
             </div>
           )}
           {cms.hero.announcementActive && cms.hero.announcementText && (
@@ -1688,81 +1523,6 @@ export default function PulseExactApp({
                 placeholder="Describe audience demographics, stage/bar branding rights, VIP hospitality, and digital reach."
               ></textarea>
             </label>
-            <div
-              className="full"
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "8px",
-                padding: "12px 14px",
-                borderRadius: "12px",
-                background: "var(--surface)",
-                border: "1px solid var(--line)",
-                fontSize: "13px",
-              }}
-            >
-              <span style={{ color: "var(--mute)" }}>
-                Application review &amp; brand matching fee (charged via M-Pesa STK Push to your contact number):
-              </span>
-              <strong style={{ fontFamily: "'JetBrains Mono', monospace", color: "var(--ink)" }}>
-                KES {SPONSORSHIP_FEE_KES.toLocaleString()}
-              </strong>
-            </div>
-            {spPayStatus === "pending" && (
-              <div
-                className="full"
-                style={{
-                  padding: "14px",
-                  borderRadius: "12px",
-                  background: "var(--surface)",
-                  border: "1px solid var(--line)",
-                  display: "grid",
-                  gap: "8px",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-                  <strong style={{ fontSize: "14px", color: "var(--ink)" }}>
-                    Enter M-Pesa PIN on {spContactPhone}
-                  </strong>
-                  <span style={{ fontSize: "12px", color: "var(--mute)", fontFamily: "'JetBrains Mono', monospace" }}>
-                    {spPaySeconds}s
-                  </span>
-                </div>
-                <p style={{ margin: 0, fontSize: "12px", color: "var(--mute)" }}>
-                  Approve the KES {SPONSORSHIP_FEE_KES.toLocaleString()} STK prompt on your phone to finalize your sponsorship listing.
-                </p>
-                <div className="row" style={{ margin: 0 }}>
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    onClick={handleVerifySponsorPayment}
-                    disabled={spPayVerifying}
-                    style={{ minHeight: "36px", padding: "6px 12px", fontSize: "12px" }}
-                  >
-                    {spPayVerifying ? "Checking…" : "Check M-Pesa Status"}
-                  </button>
-                </div>
-              </div>
-            )}
-            {spPayStatus === "failed" && (
-              <div
-                className="full"
-                style={{
-                  padding: "12px 14px",
-                  borderRadius: "12px",
-                  background: "rgba(200, 16, 46, 0.1)",
-                  border: "1px solid var(--a)",
-                  color: "var(--a)",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                }}
-              >
-                M-Pesa payment was cancelled or declined. Check your number and submit again to pay KES{" "}
-                {SPONSORSHIP_FEE_KES.toLocaleString()}.
-              </div>
-            )}
             {spDoneMsg && (
               <div
                 className="full"
@@ -1777,20 +1537,15 @@ export default function PulseExactApp({
                 }}
               >
                 {spDoneMsg}
-                {spPayReceipt ? ` • Receipt: ${spPayReceipt}` : ""}
               </div>
             )}
             <div className="full">
               <button
                 className="btn-gradient"
                 type="submit"
-                disabled={spBusy || spPayStatus === "pending"}
+                disabled={spBusy}
               >
-                {spBusy
-                  ? "Sending M-Pesa STK Push…"
-                  : spPayStatus === "pending"
-                  ? "Waiting for M-Pesa PIN…"
-                  : `Submit & Pay KES ${SPONSORSHIP_FEE_KES.toLocaleString()} via M-Pesa`}
+                {spBusy ? "Sending Your Pitch…" : "Submit Pitch"}
               </button>
             </div>
           </form>
@@ -1800,7 +1555,8 @@ export default function PulseExactApp({
         <section id="promote">
           <h2>Boost &amp; sell out faster</h2>
           <p className="lead">
-            Pick an event from your organizer account, choose a spotlight package, and pay via M-Pesa.
+            Momentum fills rooms early. Put your event at the top of discovery feeds, homepage
+            spotlights, and weekend roundups so interested guests book before tiers run out.
           </p>
           {!authLoaded ? (
             <p className="lead" style={{ fontSize: "13px", marginTop: "8px" }}>
@@ -1832,7 +1588,7 @@ export default function PulseExactApp({
                 }}
               >
                 <span style={{ fontSize: "13px", color: "var(--mute)" }}>
-                  No listed events found under your account yet. List an event first to promote it.
+                  Add an event in your dashboard first, then return here anytime to accelerate ticket sales.
                 </span>
                 <Link href="/dashboard?action=create" className="btn" style={{ minHeight: "36px", padding: "6px 14px", fontSize: "12px" }}>
                   List Event in Dashboard
@@ -1853,7 +1609,7 @@ export default function PulseExactApp({
               }}
             >
               <span style={{ fontSize: "13px", color: "var(--mute)" }}>
-                Sign in or create an organizer account to promote one of your listed events.
+                Sign in with your organizer account to feature an upcoming event and reach more ticket buyers this week.
               </span>
               <Link
                 href="/login?tab=register&next=/dashboard?tab=events"
@@ -1894,17 +1650,6 @@ export default function PulseExactApp({
         </div>
         <p className="cp">{cms.footer.copyright}</p>
       </footer>
-
-      <div
-        className="dv"
-        id="dv"
-        hidden
-        role="dialog"
-        aria-modal="true"
-        aria-label="Event details"
-      >
-        <div className="in" id="dvin"></div>
-      </div>
 
       <div className="mp" id="mp" hidden>
         <div className="box" id="mp-box"></div>

@@ -29,22 +29,12 @@ export default function CinematicEventBackdrop({
   return (
     <div
       ref={bgwRef}
-      className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
-      style={{
-        background:
-          "radial-gradient(circle at 50% 32%, #13251b 0%, #090b0a 72%, #050606 100%)",
-      }}
+      className="fixed inset-0 z-0 pointer-events-none overflow-hidden bg-[var(--bg)]"
       aria-hidden="true"
     >
       <canvas ref={canvasRef} className="w-full h-full block" />
       <div className="g2" />
-      <div
-        className="v2"
-        style={{
-          background:
-            "radial-gradient(ellipse at center, rgba(6,8,7,0.12) 30%, rgba(6,8,7,0.68) 100%)",
-        }}
-      />
+      <div className="v2 event-v2" />
     </div>
   );
 }

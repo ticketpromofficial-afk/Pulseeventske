@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { formatDate, formatDateRange } from "@/lib/format";
+import { sanitizeUrl } from "@/lib/sanitize";
 
 export interface PublicTier {
   id?: string;
@@ -35,6 +36,7 @@ export interface PublicEvent {
   hue: number;
   promo: number;
   posterUrl?: string | null;
+  promoVideoUrl?: string | null;
   featuredOverride?: boolean;
   desc: string;
   eventFormat?: "in_person" | "online" | "hybrid";
@@ -192,6 +194,7 @@ interface RawDbEvent {
   promo_level?: number | null;
   promo_until?: string | null;
   featured_override?: boolean | null;
+  promo_video_url?: string | null;
   event_format?: "in_person" | "online" | "hybrid" | null;
   event_config?: Record<string, unknown> | null;
   highlights?: string[] | null;
@@ -255,6 +258,12 @@ export function mapDbEvent(e: RawDbEvent): PublicEvent {
     hue: Number(e.theme_hue) || EVENT_CATEGORIES[normalizedCat] || 0,
     promo: promoExpired ? 0 : Number(e.promo_level) || 0,
     posterUrl: e.poster_url || null,
+    promoVideoUrl: sanitizeUrl(
+      e.promo_video_url ||
+        (typeof e.event_config?.promoVideoUrl === "string"
+          ? e.event_config.promoVideoUrl
+          : null)
+    ),
     featuredOverride: Boolean(e.featured_override),
     desc: e.description || "",
     eventFormat: e.event_format || "in_person",

@@ -110,11 +110,11 @@ export const DEFAULT_CMS: SiteCmsData = {
     headlineHighlight: "unforgettable Kenyan night",
     headlineSuffix: " starts right here.",
     subtitle:
-      "From daytime tech summits and nyama choma festivals to live concerts and Diani beach raves. Lock in your tickets in seconds via M-Pesa — no queues, no printing.",
+      "Great nights shouldn't start in a queue. Find standout concerts, cultural festivals, comedy shows, and industry gatherings across Kenya. Reserve your place in seconds and walk straight in from your phone.",
     primaryCta: "Find events",
     secondaryCta: "List your event",
     announcementActive: false,
-    announcementText: "Weekend passes are live across Nairobi and the Coast — pay fast with M-Pesa.",
+    announcementText: "Weekend passes are live across Nairobi and the Coast. Reserve early before tiers close.",
     announcementHref: "#events",
     takeoverEventId: "",
   },
@@ -124,15 +124,15 @@ export const DEFAULT_CMS: SiteCmsData = {
       "TicketProm connects fans with concerts, festivals, comedy nights, and conferences across all 47 counties.",
     missionHeading: "Why We Built TicketProm",
     missionBody:
-      "Built for Kenyan event organizers, venues, and fans — fast ticket sales via M-Pesa, smooth gate entry, and brand sponsorships in one place.",
+      "Built for Kenyan event creators, venues, and guests: fast ticket sales via M-Pesa, smooth gate entry, and brand sponsorships in one place.",
     steps: [
       {
         title: "1. Pick Your Event",
-        body: "Filter by county, weekend, or category — from Westlands rooftops to Diani sand.",
+        body: "Filter by county, weekend, or category, from Westlands rooftops to Diani sand.",
       },
       {
-        title: "2. Pay via M-Pesa",
-        body: "Enter your mobile number, confirm the M-Pesa prompt on your phone, and get your QR pass right away.",
+        title: "2. Book in Seconds",
+        body: "Pick your pass tier, confirm on your phone, and receive your digital gate pass immediately.",
       },
       {
         title: "3. Sell Out Faster",
@@ -199,7 +199,7 @@ export const DEFAULT_CMS: SiteCmsData = {
     {
       question: "How do I receive my ticket?",
       answer:
-        "Instantly by SMS and WhatsApp right after your M-Pesa payment is confirmed, with a scannable QR gate pass.",
+        "Right away via SMS, email, and WhatsApp as soon as your booking confirms, complete with a scannable digital gate pass.",
     },
     {
       question: "Can I transfer or share my ticket?",
@@ -223,8 +223,8 @@ export const DEFAULT_CMS: SiteCmsData = {
   sponsorship: {
     heading: "Get sponsors for your event",
     subtitle:
-      "Pitch your upcoming concert, festival, sports tournament, or summit directly to Kenya's top beverage, telecom, and fintech sponsors.",
-    ctaLabel: "Submit Sponsorship Application",
+      "Strong events deserve backing beyond ticket sales. Share the crowd you bring, the room you curate, and the visibility partner brands receive. Our partnerships desk introduces vetted events directly to beverage, lifestyle, telecom, and finance brands across Kenya.",
+    ctaLabel: "Submit Pitch",
   },
 };
 

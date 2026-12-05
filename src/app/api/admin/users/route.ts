@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireRole, logAudit, type UserRole } from "@/lib/auth";
+import { verifyAdminKey } from "@/lib/admin-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +37,14 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { email, password, fullName, phone, role = "organizer" } = body;
+    const { email, password, fullName, phone, role = "organizer", adminAccessKey } = body;
+
+    if (!verifyAdminKey(String(adminAccessKey || ""))) {
+      return NextResponse.json(
+        { error: "Valid Admin Access Key is required to create accounts." },
+        { status: 403 }
+      );
+    }
 
     if (!email || !password || !VALID_ROLES.includes(role)) {
       return NextResponse.json(
@@ -60,18 +68,38 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { data: profile, error: profErr } = await supabaseAdmin
+    const { data: existingProfile } = await supabaseAdmin
       .from("profiles")
-      .upsert({
-        id: created.user.id,
-        email: created.user.email,
-        full_name: fullName || created.user.email?.split("@")[0] || "Staff",
-        phone: phone || null,
-        role,
-        is_active: true,
-      })
-      .select()
-      .single();
+      .select("id, role")
+      .eq("id", created.user.id)
+      .maybeSingle();
+
+    const profileRes = existingProfile
+      ? await supabaseAdmin
+          .from("profiles")
+          .update({
+            email: created.user.email,
+            full_name: fullName || created.user.email?.split("@")[0] || "Staff",
+            phone: phone || null,
+            ...(existingProfile.role !== role ? { role } : {}),
+          })
+          .eq("id", created.user.id)
+          .select()
+          .single()
+      : await supabaseAdmin
+          .from("profiles")
+          .insert({
+            id: created.user.id,
+            email: created.user.email,
+            full_name: fullName || created.user.email?.split("@")[0] || "Staff",
+            phone: phone || null,
+            role,
+            is_active: true,
+          })
+          .select()
+          .single();
+
+    const { data: profile, error: profErr } = profileRes;
 
     if (profErr) {
       return NextResponse.json({ error: profErr.message }, { status: 500 });

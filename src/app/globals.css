@@ -348,7 +348,7 @@ canvas#gl, #bg2 {
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.04) 45%, rgba(255, 255, 255, 0.52) 100%);
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.01) 48%, rgba(255, 255, 255, 0.26) 100%);
 }
 
 [data-theme="dark"] .shade {
@@ -373,6 +373,14 @@ canvas#gl, #bg2 {
 
 .v2 {
   background: radial-gradient(ellipse at center, transparent 40%, rgba(0, 0, 0, 0.72) 100%);
+}
+
+.event-v2 {
+  background: radial-gradient(ellipse at center, transparent 48%, rgba(255, 255, 255, 0.45) 100%);
+}
+
+[data-theme="dark"] .event-v2 {
+  background: radial-gradient(ellipse at center, rgba(6, 8, 7, 0.12) 32%, rgba(6, 8, 7, 0.65) 100%);
 }
 
 .g2 {
