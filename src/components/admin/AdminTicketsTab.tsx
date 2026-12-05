@@ -266,7 +266,7 @@ export default function AdminTicketsTab({
               <label className="block text-xs text-[var(--mute)] mb-1">Recipient Phone (Kenya)</label>
               <input
                 required
-                placeholder="0712 345 678"
+                placeholder="Phone"
                 value={compPhone}
                 onChange={(e) => setCompPhone(e.target.value)}
               />
@@ -274,7 +274,7 @@ export default function AdminTicketsTab({
             <div>
               <label className="block text-xs text-[var(--mute)] mb-1">Guest Name</label>
               <input
-                placeholder="VIP Guest / Media"
+                placeholder="Your name"
                 value={compName}
                 onChange={(e) => setCompName(e.target.value)}
               />

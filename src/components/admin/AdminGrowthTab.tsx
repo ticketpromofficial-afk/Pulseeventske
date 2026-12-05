@@ -508,7 +508,7 @@ export default function AdminGrowthTab({
                 <label className="block text-xs text-[var(--mute)] mb-1">Organizer M-Pesa Phone</label>
                 <input
                   required
-                  placeholder="0712 345 678"
+                  placeholder="Phone"
                   value={payPhone}
                   onChange={(e) => setPayPhone(e.target.value)}
                 />

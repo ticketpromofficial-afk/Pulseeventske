@@ -37,6 +37,7 @@ export interface PublicEvent {
   promo: number;
   posterUrl?: string | null;
   promoVideoUrl?: string | null;
+  backgroundVideoUrl?: string | null;
   featuredOverride?: boolean;
   desc: string;
   eventFormat?: "in_person" | "online" | "hybrid";
@@ -195,6 +196,7 @@ interface RawDbEvent {
   promo_until?: string | null;
   featured_override?: boolean | null;
   promo_video_url?: string | null;
+  background_video_url?: string | null;
   event_format?: "in_person" | "online" | "hybrid" | null;
   event_config?: Record<string, unknown> | null;
   highlights?: string[] | null;
@@ -262,6 +264,12 @@ export function mapDbEvent(e: RawDbEvent): PublicEvent {
       e.promo_video_url ||
         (typeof e.event_config?.promoVideoUrl === "string"
           ? e.event_config.promoVideoUrl
+          : null)
+    ),
+    backgroundVideoUrl: sanitizeUrl(
+      e.background_video_url ||
+        (typeof e.event_config?.backgroundVideoUrl === "string"
+          ? e.event_config.backgroundVideoUrl
           : null)
     ),
     featuredOverride: Boolean(e.featured_override),

@@ -62,6 +62,8 @@ export async function POST(req: NextRequest) {
       featured_override = false,
       event_format = "in_person",
       stream_url,
+      promo_video_url,
+      background_video_url,
       event_config = {},
       highlights = [],
       faqs = [],
@@ -112,8 +114,15 @@ export async function POST(req: NextRequest) {
           ? event_format
           : "in_person",
         stream_url: sanitizeUrl(stream_url),
-        event_config:
-          event_config && typeof event_config === "object" ? event_config : {},
+        event_config: {
+          ...(event_config && typeof event_config === "object" ? event_config : {}),
+          ...(sanitizeUrl(promo_video_url)
+            ? { promoVideoUrl: sanitizeUrl(promo_video_url) }
+            : {}),
+          ...(sanitizeUrl(background_video_url)
+            ? { backgroundVideoUrl: sanitizeUrl(background_video_url) }
+            : {}),
+        },
         highlights: Array.isArray(highlights) ? highlights : [],
         faqs: Array.isArray(faqs) ? faqs : [],
         gate_instructions: gate_instructions || null,

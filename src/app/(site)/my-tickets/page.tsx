@@ -118,7 +118,7 @@ export default function MyTicketsPage() {
                   <input
                     type="tel"
                     required
-                    placeholder="0712 345 678"
+                    placeholder="Phone"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                   />
@@ -147,7 +147,7 @@ export default function MyTicketsPage() {
                   <input
                     type="email"
                     required
-                    placeholder="you@example.com"
+                    placeholder="Your email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                   />

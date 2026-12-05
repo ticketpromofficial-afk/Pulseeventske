@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Navbar from "@/components/ui/Navbar";
 import Footer from "@/components/ui/Footer";
 import BackButton from "@/components/ui/BackButton";
+import PasswordInput from "@/components/ui/PasswordInput";
+import { uploadEventMedia } from "@/lib/media-upload";
 import {
   PlusCircle,
   X,
@@ -57,8 +59,9 @@ interface DashboardEvent {
   poster_url?: string | null;
   promo_level: number;
   event_format?: "in_person" | "online" | "hybrid";
-  event_config?: { promoVideoUrl?: string | null } | null;
+  event_config?: { promoVideoUrl?: string | null; backgroundVideoUrl?: string | null } | null;
   promo_video_url?: string | null;
+  background_video_url?: string | null;
   stream_url?: string | null;
   gate_instructions?: string | null;
   rejection_reason?: string | null;
@@ -183,7 +186,11 @@ function OrganizerDashboardContent() {
   const [newPrice, setNewPrice] = useState("1500");
   const [newCapacity, setNewCapacity] = useState("250");
   const [newDesc, setNewDesc] = useState("");
+  const [newPosterUrl, setNewPosterUrl] = useState("");
   const [newPromoVideoUrl, setNewPromoVideoUrl] = useState("");
+  const [newBgVideoUrl, setNewBgVideoUrl] = useState("");
+  const [uploadingNewPoster, setUploadingNewPoster] = useState(false);
+  const [uploadingNewBgVideo, setUploadingNewBgVideo] = useState(false);
   const [newFormat, setNewFormat] = useState<"in_person" | "online" | "hybrid">("in_person");
 
   // Edit event + multi-tier modal state
@@ -192,6 +199,7 @@ function OrganizerDashboardContent() {
   const [deleteTierIds, setDeleteTierIds] = useState<string[]>([]);
   const [savingEdit, setSavingEdit] = useState(false);
   const [uploadingPoster, setUploadingPoster] = useState(false);
+  const [uploadingBgVideo, setUploadingBgVideo] = useState(false);
   const [actionMsg, setActionMsg] = useState("");
   const [actionErr, setActionErr] = useState("");
 
@@ -301,7 +309,9 @@ function OrganizerDashboardContent() {
           price: Number(newPrice) || 0,
           capacity: Number(newCapacity) || 100,
           desc: newDesc,
+          posterUrl: newPosterUrl.trim() || undefined,
           promoVideoUrl: newPromoVideoUrl.trim() || undefined,
+          backgroundVideoUrl: newBgVideoUrl.trim() || undefined,
           event_format: newFormat,
         }),
       });
@@ -311,7 +321,9 @@ function OrganizerDashboardContent() {
       setNewTitle("");
       setNewVenue("");
       setNewDesc("");
+      setNewPosterUrl("");
       setNewPromoVideoUrl("");
+      setNewBgVideoUrl("");
       setCreateMsg(
         data.requiresApproval
           ? `"${data.event?.title || newTitle}" submitted for admin review and will go live once approved.`
@@ -332,6 +344,8 @@ function OrganizerDashboardContent() {
       ...ev,
       promo_video_url:
         ev.promo_video_url || ev.event_config?.promoVideoUrl || "",
+      background_video_url:
+        ev.background_video_url || ev.event_config?.backgroundVideoUrl || "",
     });
     setEditTiers(
       (ev.ticket_tiers || []).map((t) => ({
@@ -346,21 +360,80 @@ function OrganizerDashboardContent() {
     setDeleteTierIds([]);
   };
 
+  const handleUploadNewMedia = async (
+    file: File | undefined,
+    kind: "poster" | "video"
+  ) => {
+    if (!file) return;
+    if (kind === "poster") setUploadingNewPoster(true);
+    else setUploadingNewBgVideo(true);
+    setCreateErr("");
+    try {
+      const url = await uploadEventMedia(file, kind);
+      if (kind === "poster") setNewPosterUrl(url);
+      else setNewBgVideoUrl(url);
+    } catch (err) {
+      setCreateErr(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      if (kind === "poster") setUploadingNewPoster(false);
+      else setUploadingNewBgVideo(false);
+    }
+  };
+
   const handleUploadPoster = async (file: File | undefined) => {
     if (!file || !editingEvent) return;
     setUploadingPoster(true);
     setActionErr("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Upload failed");
-      setEditingEvent((prev) => (prev ? { ...prev, poster_url: data.url } : prev));
+      const url = await uploadEventMedia(file, "poster");
+      setEditingEvent((prev) => (prev ? { ...prev, poster_url: url } : prev));
     } catch (err) {
       setActionErr(err instanceof Error ? err.message : "Poster upload failed");
     } finally {
       setUploadingPoster(false);
+    }
+  };
+
+  const handleUploadBgVideo = async (file: File | undefined) => {
+    if (!file || !editingEvent) return;
+    setUploadingBgVideo(true);
+    setActionErr("");
+    try {
+      const url = await uploadEventMedia(file, "video");
+      setEditingEvent((prev) =>
+        prev ? { ...prev, background_video_url: url } : prev
+      );
+    } catch (err) {
+      setActionErr(
+        err instanceof Error ? err.message : "Background video upload failed"
+      );
+    } finally {
+      setUploadingBgVideo(false);
+    }
+  };
+
+  const handleDeleteEvent = async (ev: DashboardEvent) => {
+    if (
+      !confirm(
+        `Delete "${ev.title}" permanently? This can only be undone by recreating the event.`
+      )
+    ) {
+      return;
+    }
+    setActionErr("");
+    setActionMsg("");
+    try {
+      const res = await fetch(`/api/admin/events/${ev.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Could not delete event.");
+      }
+      setActionMsg(`Deleted "${ev.title}".`);
+      loadDashboard();
+    } catch (err) {
+      setActionErr(err instanceof Error ? err.message : "Delete failed.");
     }
   };
 
@@ -383,6 +456,7 @@ function OrganizerDashboardContent() {
           poster_url: editingEvent.poster_url || null,
           event_format: editingEvent.event_format || "in_person",
           promo_video_url: editingEvent.promo_video_url || null,
+          background_video_url: editingEvent.background_video_url || null,
           stream_url: editingEvent.stream_url || null,
           gate_instructions: editingEvent.gate_instructions || null,
           starts_at: editingEvent.starts_at,
@@ -995,6 +1069,16 @@ function OrganizerDashboardContent() {
                           Public Page →
                         </Link>
                       )}
+                      {(ev.ticket_tiers || []).reduce((s, t) => s + (t.sold || 0), 0) === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteEvent(ev)}
+                          className="btn ghost !text-xs !py-1.5 !px-3 !text-red-500 hover:!border-red-500/60"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1186,17 +1270,16 @@ function OrganizerDashboardContent() {
                     <input
                       type="email"
                       required
-                      placeholder="Staff email"
+                      placeholder="Your email"
                       value={staffForm.email}
                       onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })}
                     />
                     <input
-                      placeholder="Full name"
+                      placeholder="Your name"
                       value={staffForm.fullName}
                       onChange={(e) => setStaffForm({ ...staffForm, fullName: e.target.value })}
                     />
-                    <input
-                      type="password"
+                    <PasswordInput
                       placeholder="Temp password (if new user)"
                       value={staffForm.password}
                       onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })}
@@ -1456,6 +1539,51 @@ function OrganizerDashboardContent() {
                   <option value="hybrid">Hybrid (Venue + Online)</option>
                 </select>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div>
+                  <label className="block text-xs text-[var(--mute)] mb-1">
+                    Poster Image (optional)
+                  </label>
+                  <input
+                    value={newPosterUrl}
+                    onChange={(e) => setNewPosterUrl(e.target.value)}
+                    placeholder="https://... or upload"
+                  />
+                </div>
+                <label className="btn ghost !text-xs cursor-pointer justify-center w-full">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingNewPoster ? "Uploading Poster…" : "Upload Poster"}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    className="hidden"
+                    onChange={(e) => handleUploadNewMedia(e.target.files?.[0], "poster")}
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div>
+                  <label className="block text-xs text-[var(--mute)] mb-1">
+                    Custom Background Video (optional MP4/WebM)
+                  </label>
+                  <input
+                    type="url"
+                    value={newBgVideoUrl}
+                    onChange={(e) => setNewBgVideoUrl(e.target.value)}
+                    placeholder="https://... or upload video"
+                  />
+                </div>
+                <label className="btn ghost !text-xs cursor-pointer justify-center w-full">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingNewBgVideo ? "Uploading Video…" : "Upload Background Video"}
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,video/ogg,video/quicktime"
+                    className="hidden"
+                    onChange={(e) => handleUploadNewMedia(e.target.files?.[0], "video")}
+                  />
+                </label>
+              </div>
               <div>
                 <label className="block text-xs text-[var(--mute)] mb-1">
                   Promotional Video URL (optional: YouTube, Vimeo, or MP4)
@@ -1604,6 +1732,36 @@ function OrganizerDashboardContent() {
                   }
                   placeholder="https://youtube.com/watch?v=... or https://.../promo.mp4"
                 />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div>
+                  <label className="block text-[var(--mute)] mb-1">
+                    Custom Background Video URL (MP4/WebM)
+                  </label>
+                  <input
+                    type="url"
+                    value={editingEvent.background_video_url || ""}
+                    onChange={(e) =>
+                      setEditingEvent({
+                        ...editingEvent,
+                        background_video_url: e.target.value,
+                      })
+                    }
+                    placeholder="https://... (optional)"
+                  />
+                </div>
+                <div>
+                  <label className="btn ghost !text-xs cursor-pointer justify-center w-full">
+                    <Upload className="w-3.5 h-3.5" />
+                    {uploadingBgVideo ? "Uploading Video…" : "Upload Background Video"}
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/ogg,video/quicktime"
+                      className="hidden"
+                      onChange={(e) => handleUploadBgVideo(e.target.files?.[0])}
+                    />
+                  </label>
+                </div>
               </div>
               <div>
                 <label className="block text-[var(--mute)] mb-1">Gate Instructions</label>
@@ -1839,14 +1997,15 @@ function OrganizerDashboardContent() {
               <div>
                 <label className="block text-[var(--mute)] mb-1">M-Pesa Phone Number</label>
                 <input
+                  type="tel"
                   required
-                  placeholder="0712 345 678"
+                  placeholder="Phone"
                   value={boostPhone}
                   onChange={(e) => setBoostPhone(e.target.value)}
                 />
               </div>
               <button type="submit" disabled={boosting} className="btn w-full justify-center font-bold">
-                {boosting ? "Sending STK Push…" : "Pay via M-Pesa & Boost"}
+                {boosting ? "Processing, please check your phone to authorize…" : "Pay via M-Pesa & Boost"}
               </button>
             </form>
           </div>

@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { MapPin, Calendar, Share2, Video } from "lucide-react";
+import { MapPin, Calendar, Share2 } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import Footer from "@/components/ui/Footer";
 import BackButton from "@/components/ui/BackButton";
 import EventCheckoutClient from "@/components/events/EventCheckoutClient";
 import CinematicEventBackdrop from "@/components/events/CinematicEventBackdrop";
+import PromoVideoModalButton from "@/components/events/PromoVideoModalButton";
 import { getPublishedEventByIdOrSlug } from "@/lib/events-data";
 import { parsePromoVideoUrl } from "@/lib/promo-video";
 import { getSiteCms } from "@/lib/cms";
@@ -150,7 +151,10 @@ export default async function EventDetailPage({ params }: Props) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
-      <CinematicEventBackdrop category={event.cat} />
+      <CinematicEventBackdrop
+        category="Conference"
+        backgroundVideoUrl={event.backgroundVideoUrl}
+      />
       <Navbar />
       <main className="relative z-10 cinematic-event-stage pt-24 pb-16 min-h-screen px-4 sm:px-6 bg-transparent text-[var(--ink)]">
         <div className="max-w-[1040px] mx-auto">
@@ -212,28 +216,37 @@ export default async function EventDetailPage({ params }: Props) {
               {event.desc}
             </p>
 
-            <div className="pt-4 border-t border-white/15 flex flex-wrap gap-3">
-              <a
-                href={`https://wa.me/?text=${shareText}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 text-xs font-semibold text-white no-underline transition"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                Share on WhatsApp
-              </a>
-              <a
-                href={`/api/events/${event.slug || event.id}/ics`}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 text-xs font-semibold text-white no-underline transition"
-              >
-                <Calendar className="w-3.5 h-3.5" />
-                Add to Calendar
-              </a>
+            <div className="pt-4 border-t border-white/15 flex flex-col sm:flex-row sm:flex-wrap gap-2.5 sm:gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <a
+                  href={`https://wa.me/?text=${shareText}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 text-xs font-semibold text-white no-underline transition"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  Share on WhatsApp
+                </a>
+                {promoVideo && (
+                  <PromoVideoModalButton
+                    eventTitle={event.title}
+                    promoVideo={promoVideo}
+                    label="Prom Video"
+                  />
+                )}
+                <a
+                  href={`/api/events/${event.slug || event.id}/ics`}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 text-xs font-semibold text-white no-underline transition"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  Add to Calendar
+                </a>
+              </div>
               <a
                 href={mapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-white/25 bg-white text-[#0b0d0c] hover:bg-white/90 text-xs font-bold no-underline transition shadow-sm"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full border border-white/25 bg-white text-[#0b0d0c] hover:bg-white/90 text-xs font-bold no-underline transition shadow-sm w-full sm:w-auto"
               >
                 <MapPin className="w-3.5 h-3.5 text-[#c8102e]" />
                 View Venue
@@ -244,7 +257,7 @@ export default async function EventDetailPage({ params }: Props) {
           <EventCheckoutClient event={event} />
 
           {/* FAQs */}
-          <section className="card p-6 sm:p-8 mt-10">
+          <section className="card p-6 sm:p-8 mt-10 mb-10">
             <h2 className="text-xl font-bold mb-4">
               Frequently Asked Questions
             </h2>
@@ -261,56 +274,6 @@ export default async function EventDetailPage({ params }: Props) {
                 </div>
               ))}
             </div>
-          </section>
-
-          {/* Organizer Promotional Video */}
-          <section id="promo-video" className="card p-6 sm:p-8 mt-8 mb-10">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-2">
-                <Video className="w-5 h-5 text-[var(--a)]" />
-                <h2 className="text-xl font-bold m-0">Prom Video</h2>
-              </div>
-              <a
-                href="/dashboard?tab=events"
-                className="btn ghost text-xs !min-h-0 !py-1.5 !px-3.5"
-              >
-                {promoVideo ? "Manage in Organizer Hub" : "Add Promo Video"}
-              </a>
-            </div>
-            {promoVideo ? (
-              promoVideo.kind === "iframe" ? (
-                <div className="aspect-video w-full overflow-hidden rounded-2xl border border-[var(--line)] bg-black">
-                  <iframe
-                    src={promoVideo.embedUrl}
-                    title={`${event.title} promotional video`}
-                    className="w-full h-full border-0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                </div>
-              ) : promoVideo.kind === "video" ? (
-                <video
-                  controls
-                  playsInline
-                  preload="metadata"
-                  src={promoVideo.srcUrl}
-                  className="w-full aspect-video rounded-2xl border border-[var(--line)] bg-black"
-                />
-              ) : (
-                <a
-                  href={promoVideo.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-gradient text-xs"
-                >
-                  Watch Promotional Video
-                </a>
-              )
-            ) : (
-              <p className="text-sm text-[var(--mute)] m-0">
-                No promotional video uploaded yet. Event organizers can attach a YouTube, Vimeo, or MP4 teaser video from the Organizer Dashboard.
-              </p>
-            )}
           </section>
         </div>
       </main>

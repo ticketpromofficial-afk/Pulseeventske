@@ -62,17 +62,22 @@ export async function PATCH(
     }
   }
 
-  if (body.promo_video_url !== undefined) {
-    const safeVideoUrl = sanitizeUrl(body.promo_video_url);
+  if (body.promo_video_url !== undefined || body.background_video_url !== undefined) {
     const baseCfg =
       (existing.event_config as Record<string, unknown> | null) || {};
     const bodyCfg =
       (updateFields.event_config as Record<string, unknown> | undefined) || {};
-    updateFields.event_config = {
+    const nextCfg: Record<string, unknown> = {
       ...baseCfg,
       ...bodyCfg,
-      promoVideoUrl: safeVideoUrl,
     };
+    if (body.promo_video_url !== undefined) {
+      nextCfg.promoVideoUrl = sanitizeUrl(body.promo_video_url);
+    }
+    if (body.background_video_url !== undefined) {
+      nextCfg.backgroundVideoUrl = sanitizeUrl(body.background_video_url);
+    }
+    updateFields.event_config = nextCfg;
   }
 
   if (isAdmin) {
@@ -193,7 +198,7 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const guard = await requireRole(["admin"]);
+  const guard = await requireRole(["admin", "organizer"]);
   if (guard.errorResponse) return guard.errorResponse;
 
   if (!supabaseAdmin) {
@@ -201,6 +206,38 @@ export async function DELETE(
   }
 
   const { id } = await params;
+  const isAdmin = guard.auth.profile.role === "admin";
+
+  const { data: existing } = await supabaseAdmin
+    .from("events")
+    .select("id, organizer_id, ticket_tiers(sold)")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!existing) {
+    return NextResponse.json({ error: "Event not found" }, { status: 404 });
+  }
+
+  if (!isAdmin) {
+    if (existing.organizer_id !== guard.auth.user.id) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    const tiers = Array.isArray(existing.ticket_tiers) ? existing.ticket_tiers : [];
+    const totalSold = tiers.reduce(
+      (sum: number, t: { sold?: number | null }) => sum + (Number(t.sold) || 0),
+      0
+    );
+    if (totalSold > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Cannot delete an event with sold tickets. Contact Admin or cancel the event instead.",
+        },
+        { status: 409 }
+      );
+    }
+  }
+
   const { error } = await supabaseAdmin.from("events").delete().eq("id", id);
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

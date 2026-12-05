@@ -331,28 +331,45 @@ export default function PulseExactApp({
               e.promo >= 2 ? "Featured" : e.promo === 1 ? "Boosted" : "Upcoming";
             return `<a class="feat-marquee-card" href="/events/${esc(e.slug || e.id)}">
               <div class="kenya-ribbon"></div>
-              <div class="${safePoster ? "" : "kenya-flag-cover"}" style="height:120px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;color:#ffffff;${
-                safePoster
-                  ? `background:linear-gradient(to top,rgba(11,13,12,.86) 0%,rgba(11,13,12,.25) 60%,transparent 100%),linear-gradient(135deg,rgba(11,13,12,.52) 0%,rgba(200,16,46,.28) 50%,rgba(0,107,63,.34) 100%),url('${esc(
-                      safePoster
-                    )}') center/cover`
-                  : ""
-              }">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                  <span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16)">${esc(
+              <div class="kenya-flag-cover" style="position:relative;height:120px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;color:#ffffff;overflow:hidden">
+                ${
+                  safePoster
+                    ? `<img src="${esc(
+                        safePoster
+                      )}" alt="${esc(
+                        e.title
+                      )}" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:1" />
+                      <div style="position:absolute;left:0;right:0;bottom:0;height:48px;background:linear-gradient(to bottom,transparent 0%,var(--card) 100%);z-index:2;pointer-events:none"></div>`
+                    : ""
+                }
+                <div style="position:relative;z-index:3;display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(11,13,12,0.68)">${esc(
                     e.cat
                   )}</span>
                   <span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;background:#ffffff;color:#0b0d0c">${badgeText}</span>
                 </div>
-                <div style="font-family:'JetBrains Mono',monospace;font-weight:800;font-size:15px;line-height:1.2">${esc(
-                  e.title
-                )}</div>
+                ${
+                  safePoster
+                    ? ""
+                    : `<div style="position:relative;z-index:3;font-family:'JetBrains Mono',monospace;font-weight:800;font-size:15px;line-height:1.2">${esc(
+                        e.title
+                      )}</div>`
+                }
               </div>
-              <div style="padding:12px 14px;display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--mute)">
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:165px">${esc(
-                  e.venue
-                )}</span>
-                <b style="color:var(--ink);white-space:nowrap">KES ${f(min(e))}</b>
+              <div style="padding:12px 14px;display:grid;gap:4px;font-size:12px;color:var(--mute)">
+                ${
+                  safePoster
+                    ? `<div style="font-family:'JetBrains Mono',monospace;font-weight:800;font-size:14px;line-height:1.25;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(
+                        e.title
+                      )}</div>`
+                    : ""
+                }
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:165px">${esc(
+                    e.venue
+                  )}</span>
+                  <b style="color:var(--ink);white-space:nowrap">KES ${f(min(e))}</b>
+                </div>
               </div>
             </a>`;
           })
@@ -380,21 +397,23 @@ export default function PulseExactApp({
                 const safePoster = sanitizeUrl(e.posterUrl);
                 return `<article class="ev" data-id="${esc(
                   e.id
-                )}"><div class="kenya-ribbon"></div><div class="art${
-                  safePoster ? "" : " kenya-flag-cover"
-                }" style="${
+                )}"><div class="kenya-ribbon"></div><div class="art kenya-flag-cover">${
                   safePoster
-                    ? `background:linear-gradient(to top,rgba(11,13,12,.86) 0%,rgba(11,13,12,.25) 60%,transparent 100%),linear-gradient(135deg,rgba(11,13,12,.52) 0%,rgba(200,16,46,.28) 50%,rgba(0,107,63,.34) 100%),url('${esc(
+                    ? `<img src="${esc(
                         safePoster
-                      )}') center/cover`
-                    : ""
-                }">${esc(e.title)}${
+                      )}" alt="${esc(
+                        e.title
+                      )}" loading="lazy" class="art-poster" /><div class="art-blend"></div>`
+                    : `<span class="art-title">${esc(e.title)}</span>`
+                }${
                   e.promo > 1
                     ? '<span class="badge">Featured</span>'
                     : e.promo
                     ? '<span class="badge">Boosted</span>'
                     : ""
-                }</div><div class="bd"><b>${esc(e.cat)}</b><span>${esc(
+                }</div><div class="bd">${
+                  safePoster ? `<b class="ev-card-title">${esc(e.title)}</b>` : ""
+                }<b>${esc(e.cat)}</b><span>${esc(
                   e.date
                 )}</span><span>${esc(e.venue)}</span><span>From KES ${f(
                   min(e)
@@ -556,7 +575,7 @@ export default function PulseExactApp({
         }
         <label style="display:grid;gap:6px;font-size:13px;color:var(--mute);margin-top:4px">
           Phone number for confirmation
-          <input id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="0712 345 678" value="${esc(
+          <input id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="Phone" value="${esc(
             savedPhone
           )}" style="width:100%" />
         </label>
@@ -564,7 +583,7 @@ export default function PulseExactApp({
           isTicket
             ? `<label style="display:grid;gap:6px;font-size:13px;color:var(--mute)">
                 Email for pass &amp; PDF (optional)
-                <input id="em" type="email" autocomplete="email" placeholder="you@example.com" style="width:100%" />
+                <input id="em" type="email" autocomplete="email" placeholder="Your email" style="width:100%" />
               </label>`
             : ""
         }
@@ -659,7 +678,7 @@ export default function PulseExactApp({
         }
         if (goBtn) {
           goBtn.disabled = true;
-          goBtn.textContent = "Confirming on your phone…";
+          goBtn.textContent = "Processing, please check your phone to authorize…";
         }
 
         try {
@@ -706,13 +725,71 @@ export default function PulseExactApp({
           } else {
             renderAwaitingPin(data.checkoutRequestId, data.phone || v, data.amount ?? totalAmt, config);
           }
-        } catch (err) {
-          if (me) me.textContent = err instanceof Error ? err.message : "Checkout error.";
-          if (goBtn) {
-            goBtn.disabled = false;
-            goBtn.textContent = `Complete Order: KES ${f(totalAmt)}`;
-          }
+        } catch {
+          renderPaymentFailed(v, totalAmt, config, "");
         }
+      });
+    }
+
+    function renderPaymentFailed(
+      phone: string,
+      totalAmt: number,
+      config: PayConfig,
+      checkoutRequestId: string
+    ) {
+      cleanupCheckout();
+      const mpBox = $("#mp-box");
+      if (!mpBox) return;
+
+      mpBox.innerHTML = `
+        <div class="kenya-ribbon" style="border-radius:4px;margin-bottom:4px"></div>
+        <div style="text-align:center;display:grid;gap:12px">
+          <h3 style="font-family:'JetBrains Mono',monospace;font-weight:800;font-size:19px;margin:0">Payment Unable to Complete</h3>
+          <p style="color:var(--a);font-size:13px;margin:0;line-height:1.5;font-weight:600">
+            We apologize, we were unable to process your payment. Try again.
+          </p>
+          <label style="display:grid;gap:6px;font-size:12px;color:var(--mute);text-align:left">
+            Confirm M-Pesa Phone Number
+            <input id="mp-retry-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="Phone" value="${esc(
+              phone
+            )}" style="width:100%" />
+          </label>
+          <div id="mp-retry-err" style="color:var(--a);font-size:12px;min-height:16px"></div>
+          <button class="btn" id="mp-retry" style="width:100%">Try Again: KES ${f(totalAmt)}</button>
+          ${
+            checkoutRequestId
+              ? `<button class="btn ghost" id="mp-verify-fail" style="width:100%;font-size:12px">Verify M-Pesa Status</button>`
+              : ""
+          }
+          <button class="btn ghost" id="mp-close-fail" style="width:100%">Close</button>
+        </div>
+      `;
+
+      $("#mp-retry")?.addEventListener("click", () => {
+        const retryPhone = ($("#mp-retry-phone") as HTMLInputElement | null)?.value?.trim() || "";
+        try {
+          if (retryPhone) localStorage.setItem("pulse_phone", retryPhone);
+        } catch {
+          // ignore
+        }
+        resetModalView(config);
+      });
+
+      $("#mp-verify-fail")?.addEventListener("click", async () => {
+        if (!checkoutRequestId) return;
+        const r = await fetch("/api/orders/verify-mpesa", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ checkoutRequestId }),
+        });
+        const d = await r.json();
+        if (d.status === "paid") renderPaidSuccess(d, config);
+        else toast(d.message || "Payment not confirmed yet.");
+      });
+
+      $("#mp-close-fail")?.addEventListener("click", () => {
+        const mp = $("#mp");
+        if (mp) mp.hidden = true;
       });
     }
 
@@ -725,16 +802,16 @@ export default function PulseExactApp({
       const mpBox = $("#mp-box");
       if (!mpBox) return;
 
-      toast(`Check your phone (${phone}) and enter your PIN.`);
+      toast(`Processing, please check your phone (${phone}) to authorize.`);
 
       mpBox.innerHTML = `
         <div style="text-align:center;display:grid;gap:14px;padding:8px 0">
           <div style="display:flex;justify-content:center;margin:6px 0">
             <div class="mpesa-pulse-ring"></div>
           </div>
-          <h3 style="font-family:'JetBrains Mono',monospace;font-weight:800;font-size:20px;margin:0">Check Your Phone for M-Pesa</h3>
+          <h3 style="font-family:'JetBrains Mono',monospace;font-weight:800;font-size:19px;margin:0">Processing, please check your phone to authorize</h3>
           <p style="color:var(--mute);font-size:13px;margin:0;line-height:1.5">
-            Approve the STK prompt on <b style="color:var(--ink)">${esc(phone)}</b> for <b style="color:var(--b)">KES ${f(totalAmt)}</b>.
+            Authorize the M-Pesa prompt on <b style="color:var(--ink)">${esc(phone)}</b> for <b style="color:var(--b)">KES ${f(totalAmt)}</b>.
           </p>
           <div style="font-size:12px;color:var(--mute);display:flex;align-items:center;justify-content:center;gap:6px">
             Waiting for Safaricom (<span id="mp-timer">60</span>s)
@@ -784,33 +861,7 @@ export default function PulseExactApp({
         const timerEl = $("#mp-timer");
         if (timerEl) timerEl.textContent = String(seconds);
         if (seconds <= 0) {
-          cleanupCheckout();
-          if (mpBox) {
-            mpBox.innerHTML = `
-              <div style="text-align:center;display:grid;gap:12px">
-                <h3 style="font-family:'JetBrains Mono',monospace;font-weight:800;font-size:20px;margin:0">Still Waiting on M-Pesa</h3>
-                <p style="color:var(--mute);font-size:13px;margin:0">If you entered your PIN, tap Verify below or try again.</p>
-                <button class="btn" id="mp-verify-to">Verify M-Pesa Status</button>
-                <button class="btn ghost" id="mp-retry">Try again</button>
-                <button class="btn ghost" id="mp-close-timeout">Close</button>
-              </div>
-            `;
-            $("#mp-verify-to")?.addEventListener("click", async () => {
-              const r = await fetch("/api/orders/verify-mpesa", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ checkoutRequestId }),
-              });
-              const d = await r.json();
-              if (d.status === "paid") renderPaidSuccess(d, config);
-              else toast(d.message || "Payment not confirmed yet.");
-            });
-            $("#mp-retry")?.addEventListener("click", () => resetModalView(config));
-            $("#mp-close-timeout")?.addEventListener("click", () => {
-              const mp = $("#mp");
-              if (mp) mp.hidden = true;
-            });
-          }
+          renderPaymentFailed(phone, totalAmt, config, checkoutRequestId);
         }
       }, 1000);
 
@@ -827,22 +878,7 @@ export default function PulseExactApp({
             cleanupCheckout();
             renderPaidSuccess(sData, config);
           } else if (sData.status === "failed" || sData.status === "expired") {
-            cleanupCheckout();
-            if (mpBox) {
-              mpBox.innerHTML = `
-                <div style="text-align:center;display:grid;gap:12px">
-                  <h3 style="font-family:'JetBrains Mono',monospace;font-weight:800;font-size:20px;margin:0">Payment Not Completed</h3>
-                  <p style="color:var(--mute);font-size:13px;margin:0">The M-Pesa prompt was cancelled or declined.</p>
-                  <button class="btn" id="mp-retry">Try again</button>
-                  <button class="btn ghost" id="mp-close-fail">Close</button>
-                </div>
-              `;
-              $("#mp-retry")?.addEventListener("click", () => resetModalView(config));
-              $("#mp-close-fail")?.addEventListener("click", () => {
-                const mp = $("#mp");
-                if (mp) mp.hidden = true;
-              });
-            }
+            renderPaymentFailed(phone, totalAmt, config, checkoutRequestId);
           }
         } catch {
           // ignore
@@ -996,16 +1032,16 @@ export default function PulseExactApp({
       try {
         R = new THREE.WebGLRenderer({
           canvas: cv,
-          antialias: !isMobile,
+          antialias: true,
           alpha: true,
-          powerPreference: isMobile ? "low-power" : "high-performance",
+          powerPreference: "high-performance",
         });
       } catch {
         // fallback handled by CSS background
       }
 
       if (R) {
-        R.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75));
+        R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         const S = new THREE.Scene();
 
         S.add(new THREE.AmbientLight(0xffffff, 0.95));
@@ -1035,8 +1071,8 @@ export default function PulseExactApp({
         const getPalette = () => (isDark() ? darkPalette : lightPalette);
 
         const pal = getPalette();
-        const torusRadialSegs = isMobile ? 6 : 10;
-        const torusTubularSegs = isMobile ? 40 : 72;
+        const torusRadialSegs = 10;
+        const torusTubularSegs = isMobile ? 64 : 72;
         for (let i = 0; i < N; i++) {
           const r = new THREE.Mesh(
             new THREE.TorusGeometry(
@@ -1213,9 +1249,12 @@ export default function PulseExactApp({
         };
 
         function size() {
-          if (!R) return;
-          R.setSize(window.innerWidth, window.innerHeight, false);
-          C.aspect = window.innerWidth / window.innerHeight;
+          if (!R || !cv) return;
+          const w = cv.clientWidth || window.innerWidth;
+          const h = cv.clientHeight || window.innerHeight;
+          R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          R.setSize(w, h, false);
+          C.aspect = w / h;
           C.updateProjectionMatrix();
           updateMaxScroll();
         }
@@ -1543,7 +1582,7 @@ export default function PulseExactApp({
                 required
                 value={spContactName}
                 onChange={(e) => setSpContactName(e.target.value)}
-                placeholder="Brian Ochieng"
+                placeholder="Your name"
               />
             </label>
             <label>
@@ -1553,7 +1592,7 @@ export default function PulseExactApp({
                 required
                 value={spContactPhone}
                 onChange={(e) => setSpContactPhone(e.target.value)}
-                placeholder="0712 345 678"
+                placeholder="Phone"
               />
             </label>
             <label>
@@ -1563,7 +1602,7 @@ export default function PulseExactApp({
                 required
                 value={spContactEmail}
                 onChange={(e) => setSpContactEmail(e.target.value)}
-                placeholder="partnerships@yourevent.co.ke"
+                placeholder="Your email"
               />
             </label>
             <label className="full">

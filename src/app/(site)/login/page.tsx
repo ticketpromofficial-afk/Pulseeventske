@@ -6,6 +6,7 @@ import Link from "next/link";
 import Navbar from "@/components/ui/Navbar";
 import Footer from "@/components/ui/Footer";
 import BackButton from "@/components/ui/BackButton";
+import PasswordInput from "@/components/ui/PasswordInput";
 import { supabase } from "@/lib/supabase/client";
 
 function LoginForm() {
@@ -194,7 +195,7 @@ function LoginForm() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="organizer@ticketprom.co.ke"
+                placeholder="Your email"
               />
             </div>
 
@@ -202,13 +203,12 @@ function LoginForm() {
               <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1.5">
                 Password
               </label>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
+                placeholder="Your password"
               />
             </div>
 
@@ -242,7 +242,7 @@ function LoginForm() {
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="Wanjiku Kamau"
+                placeholder="Your name"
               />
             </div>
 
@@ -255,7 +255,7 @@ function LoginForm() {
                 required
                 value={organizationName}
                 onChange={(e) => setOrganizationName(e.target.value)}
-                placeholder="Savanna Live Events"
+                placeholder="Organization or brand name"
               />
             </div>
 
@@ -268,7 +268,7 @@ function LoginForm() {
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="0712 345 678"
+                placeholder="Phone"
               />
             </div>
 
@@ -282,7 +282,7 @@ function LoginForm() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="events@yourbrand.co.ke"
+                placeholder="Your email"
               />
             </div>
 
@@ -290,14 +290,13 @@ function LoginForm() {
               <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
                 Password (min 8 chars)
               </label>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={8}
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Create a strong password"
+                placeholder="Create a password"
               />
             </div>
 

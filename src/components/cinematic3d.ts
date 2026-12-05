@@ -49,16 +49,15 @@ export function createCinematic3D(
 ): Cinematic3DAPI {
   if (!canvas || !bgw) return NOOP;
 
-  const isMobile = window.matchMedia("(max-width: 767px)").matches;
   let R: THREE.WebGLRenderer | null = null;
   try {
     R = new THREE.WebGLRenderer({
       canvas,
-      antialias: !isMobile,
+      antialias: true,
       alpha: false,
-      powerPreference: isMobile ? "low-power" : "high-performance",
+      powerPreference: "high-performance",
     });
-    R.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75));
+    R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     R.toneMapping = THREE.ACESFilmicToneMapping;
     R.toneMappingExposure = dvEl ? 0.85 : 1.05;
   } catch {
@@ -98,9 +97,12 @@ export function createCinematic3D(
   resizeObs?.observe(document.body);
 
   function resize() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    if (R) R.setSize(w, h, false);
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    if (R) {
+      R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      R.setSize(w, h, false);
+    }
     cam.aspect = w / h;
     cam.updateProjectionMatrix();
     updateMaxScroll();

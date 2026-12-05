@@ -615,11 +615,144 @@ describe("Phases 2-6 Universal Engine, Notifications, PDF & Route Guards", () =>
     );
     expect(eventPageSource).toContain("View Venue");
     expect(eventPageSource).toContain("Prom Video");
+    expect(eventPageSource).toContain('category="Conference"');
+    expect(eventPageSource).toContain("PromoVideoModalButton");
+    expect(eventPageSource).not.toContain("Add Promo Video");
+    expect(eventPageSource).not.toContain("Manage in Organizer Hub");
     expect(eventPageSource).not.toContain("(Map)");
     expect(eventPageSource).not.toContain("Lite mode");
 
+    const loginSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/(site)/login/page.tsx"),
+      "utf8"
+    );
+    expect(loginSource).toContain("PasswordInput");
+    expect(loginSource).not.toContain("Wanjiku Kamau");
+    expect(loginSource).not.toContain("organizer@ticketprom.co.ke");
+
+    const checkoutSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/events/EventCheckoutClient.tsx"),
+      "utf8"
+    );
+    expect(checkoutSource).toContain("Processing — please check your phone to authorize");
+    expect(checkoutSource).toContain("We apologize, we were unable to process your payment. Try again.");
+    expect(checkoutSource).not.toContain("Faith Wanjiru");
+
+    const { mapDbEvent } = await import("../src/lib/events-data");
+    const mappedWithBg = mapDbEvent({
+      id: "ev-bg-1",
+      slug: "ev-bg-1",
+      title: "Event With Bg",
+      category: "Music",
+      venue: "KICC",
+      starts_at: "2026-12-20T18:00:00+03:00",
+      event_config: {
+        backgroundVideoUrl: "https://cdn.ticketprom.co.ke/bg.mp4",
+      },
+    });
+    expect(mappedWithBg.backgroundVideoUrl).toBe("https://cdn.ticketprom.co.ke/bg.mp4");
+
+    const mappedUnsafeBg = mapDbEvent({
+      id: "ev-bg-2",
+      slug: "ev-bg-2",
+      title: "Unsafe Bg",
+      category: "Music",
+      venue: "KICC",
+      starts_at: "2026-12-20T18:00:00+03:00",
+      event_config: {
+        backgroundVideoUrl: "javascript:alert(1)",
+      },
+    });
+    expect(mappedUnsafeBg.backgroundVideoUrl).toBeNull();
+
     if (prevKey === undefined) delete process.env.ADMIN_ACCESS_KEY;
     else process.env.ADMIN_ACCESS_KEY = prevKey;
+    vi.doUnmock("../src/lib/supabase/admin");
+    vi.doUnmock("../src/lib/auth");
+  });
+
+  test("DELETE /api/admin/events/[id] grants Admin unconditional control and scopes Organizers to own zero-sold events", async () => {
+    vi.resetModules();
+
+    let currentRole: "admin" | "organizer" = "organizer";
+    let currentUserId = "org-1";
+    let mockEventRow: {
+      id: string;
+      organizer_id: string;
+      ticket_tiers: Array<{ sold: number }>;
+    } | null = {
+      id: "ev-owned",
+      organizer_id: "org-2",
+      ticket_tiers: [{ sold: 0 }],
+    };
+
+    vi.doMock("../src/lib/auth", () => ({
+      requireRole: async () => ({
+        auth: {
+          user: { id: currentUserId, email: "user@ticketprom.co.ke" },
+          profile: { role: currentRole, is_active: true },
+        },
+      }),
+      logAudit: async () => {},
+    }));
+
+    vi.doMock("../src/lib/supabase/admin", () => ({
+      supabaseAdmin: {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: mockEventRow, error: null }),
+            }),
+          }),
+          delete: () => ({
+            eq: async () => ({ error: null }),
+          }),
+        }),
+      },
+    }));
+
+    const { DELETE } = await import("../src/app/api/admin/events/[id]/route");
+
+    // 1. Organizer cannot delete another organizer's event
+    const req1 = new NextRequest("http://localhost/api/admin/events/ev-owned", {
+      method: "DELETE",
+    });
+    expect(
+      (await DELETE(req1, { params: Promise.resolve({ id: "ev-owned" }) })).status
+    ).toBe(403);
+
+    // 2. Organizer cannot delete own event with sold tickets
+    mockEventRow = {
+      id: "ev-owned",
+      organizer_id: "org-1",
+      ticket_tiers: [{ sold: 5 }],
+    };
+    expect(
+      (await DELETE(req1, { params: Promise.resolve({ id: "ev-owned" }) })).status
+    ).toBe(409);
+
+    // 3. Organizer CAN delete own event with zero sold tickets
+    mockEventRow = {
+      id: "ev-owned",
+      organizer_id: "org-1",
+      ticket_tiers: [{ sold: 0 }],
+    };
+    expect(
+      (await DELETE(req1, { params: Promise.resolve({ id: "ev-owned" }) })).status
+    ).toBe(200);
+
+    // 4. Admin CAN delete any event unconditionally (even with sold tickets & different organizer)
+    currentRole = "admin";
+    currentUserId = "admin-1";
+    mockEventRow = {
+      id: "ev-owned",
+      organizer_id: "org-2",
+      ticket_tiers: [{ sold: 25 }],
+    };
+    expect(
+      (await DELETE(req1, { params: Promise.resolve({ id: "ev-owned" }) })).status
+    ).toBe(200);
+
     vi.doUnmock("../src/lib/supabase/admin");
     vi.doUnmock("../src/lib/auth");
   });

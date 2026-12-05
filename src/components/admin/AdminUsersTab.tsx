@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { UserRole } from "@/lib/auth";
+import PasswordInput from "@/components/ui/PasswordInput";
 
 export interface AdminUserRow {
   id: string;
@@ -72,7 +73,7 @@ export default function AdminUsersTab({
           <label className="block text-xs text-[var(--mute)] mb-1">Full Name</label>
           <input
             required
-            placeholder="Gate Crew Lead"
+            placeholder="Your name"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
           />
@@ -82,15 +83,14 @@ export default function AdminUsersTab({
           <input
             type="email"
             required
-            placeholder="staff@ticketprom.co.ke"
+            placeholder="Your email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
         </div>
         <div>
           <label className="block text-xs text-[var(--mute)] mb-1">Password</label>
-          <input
-            type="password"
+          <PasswordInput
             required
             minLength={8}
             placeholder="Min 8 chars"
@@ -109,8 +109,7 @@ export default function AdminUsersTab({
         </div>
         <div>
           <label className="block text-xs text-[var(--mute)] mb-1">Admin Access Key</label>
-          <input
-            type="password"
+          <PasswordInput
             required
             autoComplete="off"
             placeholder="Access key"

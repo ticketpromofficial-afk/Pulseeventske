@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { EVENT_CATEGORIES } from "@/lib/events-data";
 import { formatKES } from "@/lib/format";
+import { uploadEventMedia } from "@/lib/media-upload";
 
 export interface AdminTier {
   id?: string;
@@ -40,6 +41,9 @@ export interface AdminEvent {
   featured_override?: boolean;
   event_format?: "in_person" | "online" | "hybrid";
   stream_url?: string | null;
+  promo_video_url?: string | null;
+  background_video_url?: string | null;
+  event_config?: { promoVideoUrl?: string | null; backgroundVideoUrl?: string | null } | null;
   submitted_by_email?: string | null;
   gate_instructions?: string | null;
   ticket_tiers?: AdminTier[];
@@ -54,6 +58,8 @@ const EMPTY_EVENT = (): Partial<AdminEvent> & { tiers: AdminTier[] } => ({
   ends_at: "",
   description: "",
   poster_url: "",
+  promo_video_url: "",
+  background_video_url: "",
   theme_hue: 0,
   status: "published",
   promo_level: 0,
@@ -76,6 +82,7 @@ export default function AdminEventsTab({
   const [deleteTierIds, setDeleteTierIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadingBgVideo, setUploadingBgVideo] = useState(false);
 
   const filtered =
     filterStatus === "all"
@@ -86,6 +93,9 @@ export default function AdminEventsTab({
     setDeleteTierIds([]);
     setEditing({
       ...ev,
+      promo_video_url: ev.promo_video_url || ev.event_config?.promoVideoUrl || "",
+      background_video_url:
+        ev.background_video_url || ev.event_config?.backgroundVideoUrl || "",
       starts_at: ev.starts_at ? new Date(ev.starts_at).toISOString().slice(0, 16) : "",
       ends_at: ev.ends_at ? new Date(ev.ends_at).toISOString().slice(0, 16) : "",
       tiers:
@@ -98,17 +108,26 @@ export default function AdminEventsTab({
   const handlePosterUpload = async (file: File) => {
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok || !data.url) throw new Error(data.error || "Upload failed");
-      setEditing((prev) => (prev ? { ...prev, poster_url: data.url } : prev));
+      const url = await uploadEventMedia(file, "poster");
+      setEditing((prev) => (prev ? { ...prev, poster_url: url } : prev));
       notify("Poster uploaded to Supabase Storage.");
     } catch (err) {
       notify(err instanceof Error ? err.message : "Upload failed");
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleBgVideoUpload = async (file: File) => {
+    setUploadingBgVideo(true);
+    try {
+      const url = await uploadEventMedia(file, "video");
+      setEditing((prev) => (prev ? { ...prev, background_video_url: url } : prev));
+      notify("Background video uploaded to Supabase Storage.");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Video upload failed");
+    } finally {
+      setUploadingBgVideo(false);
     }
   };
 
@@ -427,6 +446,46 @@ export default function AdminEventsTab({
                       onChange={(e) => {
                         const f = e.target.files?.[0];
                         if (f) handlePosterUpload(f);
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs text-[var(--mute)] mb-1">
+                  Promotional Video URL (YouTube, Vimeo, or MP4)
+                </label>
+                <input
+                  type="url"
+                  value={editing.promo_video_url || ""}
+                  onChange={(e) =>
+                    setEditing({ ...editing, promo_video_url: e.target.value })
+                  }
+                  placeholder="https://youtube.com/watch?v=... or https://.../promo.mp4"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[var(--mute)] mb-1">
+                  Custom Event Background Video (MP4/WebM)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={editing.background_video_url || ""}
+                    onChange={(e) =>
+                      setEditing({ ...editing, background_video_url: e.target.value })
+                    }
+                    placeholder="https://... (optional)"
+                  />
+                  <label className="btn ghost text-xs whitespace-nowrap cursor-pointer">
+                    {uploadingBgVideo ? "…" : "Upload Video"}
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/ogg,video/quicktime"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleBgVideoUpload(f);
                       }}
                     />
                   </label>

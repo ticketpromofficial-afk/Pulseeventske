@@ -206,10 +206,10 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
       pollRef.current = setInterval(async () => {
         attempts += 1;
         if (attempts >= 10) setCanManualVerify(true);
-        if (attempts > 45) {
+      if (attempts > 45) {
           if (pollRef.current) clearInterval(pollRef.current);
           setStatus("failed");
-          setErrMsg("Timed out waiting for M-Pesa PIN. Tap Verify below if you already paid.");
+          setErrMsg("We apologize, we were unable to process your payment. Try again.");
           return;
         }
         try {
@@ -226,15 +226,15 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
           } else if (sData.status === "failed" || sData.status === "expired") {
             if (pollRef.current) clearInterval(pollRef.current);
             setStatus("failed");
-            setErrMsg("The M-Pesa prompt was cancelled or declined.");
+            setErrMsg("We apologize, we were unable to process your payment. Try again.");
           }
         } catch {
           // continue polling
         }
       }, 1500);
-    } catch (err) {
-      setStatus("idle");
-      setErrMsg(err instanceof Error ? err.message : "Checkout failed.");
+    } catch {
+      setStatus("failed");
+      setErrMsg("We apologize, we were unable to process your payment. Try again.");
     }
   };
 
@@ -335,7 +335,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
               <input
                 type="tel"
                 required
-                placeholder="0712 345 678"
+                placeholder="Phone"
                 value={waitPhone}
                 onChange={(e) => setWaitPhone(e.target.value)}
               />
@@ -392,10 +392,10 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
             <div className="text-center space-y-4 py-4">
               <div className="mpesa-pulse-ring mx-auto" />
               <h3 className="text-xl font-extrabold" style={{ fontFamily: "Syne" }}>
-                Check Your Phone for M-Pesa
+                Processing — please check your phone to authorize
               </h3>
               <p className="text-sm text-[var(--mute)]">
-                Enter your M-Pesa PIN on <b className="text-[var(--ink)]">{phone}</b> for{" "}
+                Confirm the M-Pesa prompt on <b className="text-[var(--ink)]">{phone}</b> for{" "}
                 <b className="text-[var(--b)]">{formatKES(totalKes)}</b>.
               </p>
               {errMsg && <p className="text-xs text-[var(--a)]">{errMsg}</p>}
@@ -412,6 +412,56 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                 </button>
               )}
             </div>
+          ) : status === "failed" ? (
+            <form onSubmit={handlePay} className="space-y-4 pt-2">
+              <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/40 text-red-600 dark:text-red-300 text-xs font-semibold">
+                {errMsg || "We apologize, we were unable to process your payment. Try again."}
+              </div>
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
+                  Confirm M-Pesa Phone Number
+                </label>
+                <input
+                  type="tel"
+                  required
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="Phone"
+                  value={phone}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                  }}
+                />
+              </div>
+              <button
+                type="submit"
+                className="btn-gradient w-full text-sm py-3.5 justify-center"
+              >
+                Try Again • {formatKES(totalKes)}
+              </button>
+              <div className="flex flex-wrap gap-2 justify-between">
+                {checkoutId && (
+                  <button
+                    type="button"
+                    onClick={handleManualVerify}
+                    disabled={verifyingManual}
+                    className="btn-secondary text-xs flex-1 justify-center"
+                  >
+                    {verifyingManual ? "Checking Safaricom…" : "Verify M-Pesa Status"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatus("idle");
+                    setErrMsg("");
+                  }}
+                  className="btn-secondary text-xs flex-1 justify-center"
+                >
+                  Edit Order
+                </button>
+              </div>
+            </form>
           ) : (
             <form onSubmit={handlePay} className="space-y-4 pt-2">
               <div className="flex items-center justify-between gap-3">
@@ -491,7 +541,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                     type="text"
                     value={buyerName}
                     onChange={(e) => setBuyerName(e.target.value)}
-                    placeholder="e.g. Faith Wanjiru"
+                    placeholder="Your name"
                   />
                 </div>
               </div>
@@ -528,7 +578,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                 <input
                   type="email"
                   autoComplete="email"
-                  placeholder="you@example.com"
+                  placeholder="Your email"
                   value={buyerEmail}
                   onChange={(e) => setBuyerEmail(e.target.value)}
                 />
@@ -543,7 +593,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                   required
                   inputMode="tel"
                   autoComplete="tel"
-                  placeholder="0712 345 678"
+                  placeholder="Phone"
                   value={phone}
                   onChange={(e) => {
                     setPhone(e.target.value);
@@ -553,18 +603,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
               </div>
 
               {errMsg && (
-                <div className="text-xs text-[var(--a)] space-y-2">
-                  <div>{errMsg}</div>
-                  {status === "failed" && checkoutId && (
-                    <button
-                      type="button"
-                      onClick={handleManualVerify}
-                      className="underline text-[var(--ink)] bg-transparent border-0 p-0 cursor-pointer"
-                    >
-                      Re-check M-Pesa payment status
-                    </button>
-                  )}
-                </div>
+                <div className="text-xs text-[var(--a)]">{errMsg}</div>
               )}
 
               <button
@@ -573,7 +612,7 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                 className="btn-gradient w-full text-sm py-3.5 justify-center"
               >
                 {status === "initiating"
-                  ? "Sending M-Pesa Prompt…"
+                  ? "Processing — please check your phone to authorize…"
                   : `Lock In Spot • ${formatKES(totalKes)}`}
               </button>
             </form>

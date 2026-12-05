@@ -396,7 +396,7 @@ function TicketPassContent({ code }: { code: string }) {
                 <input
                   type="tel"
                   required
-                  placeholder="0712 345 678"
+                  placeholder="Phone"
                   value={fromPhone}
                   onChange={(e) => setFromPhone(e.target.value)}
                 />
@@ -408,7 +408,7 @@ function TicketPassContent({ code }: { code: string }) {
                 <input
                   type="tel"
                   required
-                  placeholder="0722 000 111"
+                  placeholder="Phone"
                   value={toPhone}
                   onChange={(e) => setToPhone(e.target.value)}
                 />

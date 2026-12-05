@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { KeyRound, ShieldCheck, UserPlus, LogIn } from "lucide-react";
 import BackButton from "@/components/ui/BackButton";
 import BrandLogo from "@/components/ui/BrandLogo";
+import PasswordInput from "@/components/ui/PasswordInput";
 import { supabase } from "@/lib/supabase/client";
 
 export default function AdminAccessPage() {
@@ -195,8 +196,7 @@ export default function AdminAccessPage() {
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1.5">
                   Admin Access Key
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   autoComplete="off"
                   placeholder="Enter admin access key"
@@ -216,7 +216,7 @@ export default function AdminAccessPage() {
                       type="email"
                       required
                       autoComplete="email"
-                      placeholder="admin@ticketprom.co.ke"
+                      placeholder="Your email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                     />
@@ -226,11 +226,10 @@ export default function AdminAccessPage() {
                     <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1.5">
                       Password
                     </label>
-                    <input
-                      type="password"
+                    <PasswordInput
                       required
                       autoComplete="current-password"
-                      placeholder="••••••••••••"
+                      placeholder="Your password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                     />
@@ -271,7 +270,7 @@ export default function AdminAccessPage() {
                 <input
                   type="text"
                   required
-                  placeholder="Alex Mwangi"
+                  placeholder="Your name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                 />
@@ -285,7 +284,7 @@ export default function AdminAccessPage() {
                   type="email"
                   required
                   autoComplete="email"
-                  placeholder="admin@ticketprom.co.ke"
+                  placeholder="Your email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
@@ -295,12 +294,11 @@ export default function AdminAccessPage() {
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
                   Password (min 8 chars)
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={8}
                   autoComplete="new-password"
-                  placeholder="Create a strong password"
+                  placeholder="Create a password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
@@ -310,8 +308,7 @@ export default function AdminAccessPage() {
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
                   Admin Access Key
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   autoComplete="off"
                   placeholder="Enter admin access key"

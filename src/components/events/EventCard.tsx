@@ -18,25 +18,30 @@ export default function EventCard({ event }: EventCardProps) {
   return (
     <article className="card group relative flex flex-col h-full overflow-hidden hover:border-[var(--ink)]/40 transition-all duration-200">
       <div className="kenya-ribbon" />
-      <div
-        className={`h-44 sm:h-48 relative overflow-hidden flex items-end justify-between p-4${
-          safePoster ? "" : " kenya-flag-cover"
-        }`}
-        style={
-          safePoster
-            ? {
-                backgroundImage: `linear-gradient(to top, rgba(11,13,12,0.86) 0%, rgba(11,13,12,0.25) 60%, transparent 100%), linear-gradient(135deg, rgba(11,13,12,0.52) 0%, rgba(200,16,46,0.28) 50%, rgba(0,107,63,0.34) 100%), url(${safePoster})`,
-                backgroundSize: "cover",
-                backgroundPosition: "center",
-              }
-            : undefined
-        }
-      >
-        <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-black/60 backdrop-blur-sm border border-white/20 text-white">
+      <div className="h-44 sm:h-48 relative overflow-hidden flex items-end justify-between p-4 kenya-flag-cover">
+        {safePoster && (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={safePoster}
+              alt={event.title}
+              loading="lazy"
+              className="absolute inset-0 w-full h-full object-contain z-[1]"
+            />
+            <div
+              className="absolute inset-x-0 bottom-0 h-16 z-[2] pointer-events-none"
+              style={{
+                background:
+                  "linear-gradient(to bottom, transparent 0%, var(--card) 100%)",
+              }}
+            />
+          </>
+        )}
+        <span className="relative z-[3] px-2.5 py-1 rounded-full text-[11px] font-semibold bg-black/65 backdrop-blur-sm border border-white/20 text-white">
           {event.cat}
         </span>
         {event.promo > 0 && (
-          <span className="bg-white text-[#0b0d0c] text-[11px] font-bold px-2.5 py-1 rounded-full shadow-sm">
+          <span className="relative z-[3] bg-white text-[#0b0d0c] text-[11px] font-bold px-2.5 py-1 rounded-full shadow-sm">
             {event.promo >= 2 ? "Featured" : "Boosted"}
           </span>
         )}
