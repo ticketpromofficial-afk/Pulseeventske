@@ -589,6 +589,9 @@ describe("Phases 2-6 Universal Engine, Notifications, PDF & Route Guards", () =>
     const { DEFAULT_CMS } = await import("../src/lib/cms");
     expect(DEFAULT_CMS.about.contactEmail).toBe("hello@ticketprom.co.ke");
     expect(DEFAULT_CMS.footer.brandName).toBe("TicketProm");
+    expect(DEFAULT_CMS.hero.headlineHighlight).toBe("unforgettable experiences");
+    expect(DEFAULT_CMS.hero.headlineHighlight.toLowerCase()).not.toContain("night");
+    expect(DEFAULT_CMS.footer.copyright).toBe("© 2026 TicketProm. All rights reserved.");
 
     const fs = await import("fs");
     const path = await import("path");
@@ -599,6 +602,12 @@ describe("Phases 2-6 Universal Engine, Notifications, PDF & Route Guards", () =>
     expect(homeSource).not.toContain("Pay with M-Pesa");
     expect(homeSource).not.toContain("charged via M-Pesa STK Push");
     expect(homeSource).toContain("Submit Pitch");
+    expect(homeSource).toContain("Promote and boost your event");
+    expect(homeSource).toContain("Promote Now");
+    expect(homeSource).not.toContain("Sign in with your organizer account");
+    expect(homeSource).not.toContain("Organizer Sign In / Sign Up");
+    expect(homeSource).toContain("pulse-nav-list-cta");
+    expect(homeSource).toContain("pulse-nav-mobile-toggle");
 
     const eventPageSource = fs.readFileSync(
       path.resolve(process.cwd(), "src/app/(site)/events/[id]/page.tsx"),

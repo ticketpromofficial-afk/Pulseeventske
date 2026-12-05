@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   initiateSTKPush,
+  isDarajaConfigured,
   normalizeKenyanPhone,
   orderStore,
   resolveMpesaCallbackUrl,
@@ -402,12 +403,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const isLiveDaraja = Boolean(
-      process.env.MPESA_CONSUMER_KEY &&
-        process.env.MPESA_CONSUMER_SECRET &&
-        process.env.MPESA_PASSKEY &&
-        !process.env.MPESA_CONSUMER_KEY.includes("your_")
-    );
+    const isLiveDaraja = isDarajaConfigured();
 
     if (!isLiveDaraja && !cms.platform.allowDemoCheckout) {
       if (reservationMade && supabaseAdmin) {

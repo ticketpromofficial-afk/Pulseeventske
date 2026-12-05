@@ -313,12 +313,20 @@ export async function getPublishedEvents(filters?: {
         );
       }
 
-      const { data, error } = await query;
-      if (!error && data) {
-        return {
-          events: (data as unknown as RawDbEvent[]).map(mapDbEvent),
-          source: "supabase",
-        };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Events query timeout")), 3500);
+        });
+        const { data, error } = await Promise.race([query, timeoutPromise]);
+        if (!error && data) {
+          return {
+            events: (data as unknown as RawDbEvent[]).map(mapDbEvent),
+            source: "supabase",
+          };
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     } catch (err) {
       console.error("getPublishedEvents Supabase error:", err);

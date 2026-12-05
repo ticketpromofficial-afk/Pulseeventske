@@ -19,15 +19,26 @@ const DATE_WINDOWS: { id: DateWindow; label: string }[] = [
   { id: "month", label: "This Month" },
 ];
 
-export default function EventsSection() {
+export default function EventsSection({
+  initialEvents,
+}: {
+  initialEvents?: PublicEvent[];
+}) {
   const [activeCat, setActiveCat] = useState("All");
   const [county, setCounty] = useState<string>("All Counties");
   const [dateWindow, setDateWindow] = useState<DateWindow>("all");
   const [search, setSearch] = useState("");
-  const [events, setEvents] = useState<PublicEvent[]>(FALLBACK_SEED_EVENTS);
-  const [loading, setLoading] = useState(true);
+  const [events, setEvents] = useState<PublicEvent[]>(
+    initialEvents && initialEvents.length > 0
+      ? initialEvents
+      : FALLBACK_SEED_EVENTS
+  );
+  const [loading, setLoading] = useState(
+    !(initialEvents && initialEvents.length > 0)
+  );
 
   useEffect(() => {
+    if (initialEvents && initialEvents.length > 0) return;
     fetch("/api/events")
       .then((res) => res.json())
       .then((data) => {
@@ -37,7 +48,7 @@ export default function EventsSection() {
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [initialEvents]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

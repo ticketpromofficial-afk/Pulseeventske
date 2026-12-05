@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import * as THREE from "three";
+import type * as THREE from "three";
 import ThemeToggle from "@/components/ui/ThemeToggle";
 import BrandLogo from "@/components/ui/BrandLogo";
 import PartnersMarquee from "@/components/home/PartnerLogos";
@@ -13,6 +13,7 @@ import {
   KENYAN_COUNTIES,
   matchesDateWindow,
   type DateWindow,
+  type PublicEvent,
 } from "@/lib/events-data";
 import { SPONSORSHIP_CATEGORIES } from "@/lib/sponsorships";
 import { sanitizeUrl } from "@/lib/sanitize";
@@ -33,8 +34,10 @@ interface OrganizerEventSummary {
 
 export default function PulseExactApp({
   cms = DEFAULT_CMS,
+  initialEvents,
 }: {
   cms?: SiteCmsData;
+  initialEvents?: PublicEvent[];
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const toastRef = useRef<(m: string) => void>(() => {});
@@ -259,7 +262,10 @@ export default function PulseExactApp({
     const affiliateCode =
       new URLSearchParams(window.location.search).get("ref")?.trim().toUpperCase() ||
       "";
-    let events: PulseEvent[] = FALLBACK_SEED_EVENTS;
+    let events: PulseEvent[] =
+      initialEvents && initialEvents.length > 0
+        ? initialEvents
+        : FALLBACK_SEED_EVENTS;
 
     function syncEvents() {
       fetch("/api/events")
@@ -967,23 +973,39 @@ export default function PulseExactApp({
     );
 
     render();
-    syncEvents();
+    if (!initialEvents || initialEvents.length === 0) {
+      syncEvents();
+    }
 
-    /* ── 3D Kenyan Flag Tunnel & Floating Droplets in Three.js ── */
+    /* ── 3D Kenyan Flag Tunnel & Floating Droplets in Three.js (lazy & mobile-first) ── */
     const cv = $("#gl") as HTMLCanvasElement | null;
     let R: THREE.WebGLRenderer | null = null;
-    let animId: number;
+    let animId = 0;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
     let themeObserver: MutationObserver | null = null;
+    let resizeObs: ResizeObserver | null = null;
 
-    if (cv) {
+    const initThreeScene = async () => {
+      if (!cv || ac.signal.aborted) return;
+      const THREE = await import("three");
+      if (ac.signal.aborted) return;
+
+      const isMobile = window.matchMedia("(max-width: 767px)").matches;
+      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
       try {
-        R = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+        R = new THREE.WebGLRenderer({
+          canvas: cv,
+          antialias: !isMobile,
+          alpha: true,
+          powerPreference: isMobile ? "low-power" : "high-performance",
+        });
       } catch {
         // fallback handled by CSS background
       }
 
       if (R) {
-        R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        R.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75));
         const S = new THREE.Scene();
 
         S.add(new THREE.AmbientLight(0xffffff, 0.95));
@@ -1004,7 +1026,7 @@ export default function PulseExactApp({
 
         const C = new THREE.PerspectiveCamera(70, 1, 0.1, 600);
         const LEN = 420;
-        const N = 60;
+        const N = isMobile ? 36 : 60;
         const rings: THREE.Mesh[] = [];
         const beams: THREE.Mesh[] = [];
 
@@ -1013,9 +1035,16 @@ export default function PulseExactApp({
         const getPalette = () => (isDark() ? darkPalette : lightPalette);
 
         const pal = getPalette();
+        const torusRadialSegs = isMobile ? 6 : 10;
+        const torusTubularSegs = isMobile ? 40 : 72;
         for (let i = 0; i < N; i++) {
           const r = new THREE.Mesh(
-            new THREE.TorusGeometry(9 + Math.sin(i * 0.7) * 1.5, 0.115, 10, 72),
+            new THREE.TorusGeometry(
+              9 + Math.sin(i * 0.7) * 1.5,
+              0.115,
+              torusRadialSegs,
+              torusTubularSegs
+            ),
             new THREE.MeshBasicMaterial({
               color: pal[i % pal.length],
               transparent: true,
@@ -1045,7 +1074,7 @@ export default function PulseExactApp({
         }
         const dropTex = new THREE.CanvasTexture(dropCanvas);
 
-        const pc = 1600;
+        const pc = isMobile ? 640 : 1400;
         const pp = new Float32Array(pc * 3);
         const pColors = new Float32Array(pc * 3);
         const tmpC = new THREE.Color();
@@ -1085,13 +1114,13 @@ export default function PulseExactApp({
 
         // 3D liquid droplet meshes suspended around the tunnel
         const dropPts: THREE.Vector2[] = [];
-        for (let s = 0; s <= 14; s++) {
-          const t = s / 14;
+        for (let s = 0; s <= 12; s++) {
+          const t = s / 12;
           const rad = Math.sin(t * Math.PI) * (1 - t * 0.42) * 0.44;
           const yy = (0.5 - t) * 1.25;
           dropPts.push(new THREE.Vector2(Math.max(0.001, rad), yy));
         }
-        const dropletGeo = new THREE.LatheGeometry(dropPts, 18);
+        const dropletGeo = new THREE.LatheGeometry(dropPts, isMobile ? 10 : 16);
         const droplets: {
           mesh: THREE.Mesh;
           baseY: number;
@@ -1099,7 +1128,8 @@ export default function PulseExactApp({
           speed: number;
         }[] = [];
 
-        for (let dIdx = 0; dIdx < 56; dIdx++) {
+        const dropletCount = isMobile ? 22 : 48;
+        for (let dIdx = 0; dIdx < dropletCount; dIdx++) {
           const angle = Math.random() * Math.PI * 2;
           const rad = 6.2 + Math.random() * 11.5;
           const dMat = new THREE.MeshPhongMaterial({
@@ -1125,9 +1155,10 @@ export default function PulseExactApp({
           });
         }
 
-        for (let k = 0; k < 7; k++) {
+        const beamCount = isMobile ? 4 : 7;
+        for (let k = 0; k < beamCount; k++) {
           const b = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.15, 2.8, 60, 16, 1, true),
+            new THREE.CylinderGeometry(0.15, 2.8, 60, 12, 1, true),
             new THREE.MeshBasicMaterial({
               color: pal[k % pal.length],
               transparent: true,
@@ -1136,7 +1167,7 @@ export default function PulseExactApp({
               side: THREE.DoubleSide,
             })
           );
-          b.position.set((k - 3) * 4, -6, -LEN - 10);
+          b.position.set((k - (beamCount - 1) / 2) * 4, -6, -LEN - 10);
           S.add(b);
           beams.push(b);
         }
@@ -1163,19 +1194,36 @@ export default function PulseExactApp({
             bm.color.setHex(curPal[idx % curPal.length]);
             bm.opacity = dark ? 0.14 : 0.18;
           });
+          if (prefersReducedMotion && R) R.render(S, C);
         });
         themeObserver.observe(document.documentElement, {
           attributes: true,
           attributeFilter: ["data-theme"],
         });
 
+        let maxScroll = Math.max(
+          1,
+          document.documentElement.scrollHeight - window.innerHeight
+        );
+        const updateMaxScroll = () => {
+          maxScroll = Math.max(
+            1,
+            document.documentElement.scrollHeight - window.innerHeight
+          );
+        };
+
         function size() {
           if (!R) return;
           R.setSize(window.innerWidth, window.innerHeight, false);
           C.aspect = window.innerWidth / window.innerHeight;
           C.updateProjectionMatrix();
+          updateMaxScroll();
         }
         window.addEventListener("resize", size, sig);
+        if (typeof ResizeObserver !== "undefined") {
+          resizeObs = new ResizeObserver(updateMaxScroll);
+          resizeObs.observe(document.body);
+        }
         size();
 
         let prog = 0;
@@ -1185,21 +1233,30 @@ export default function PulseExactApp({
         const t0 = performance.now();
 
         function sc() {
-          const h = document.documentElement.scrollHeight - window.innerHeight;
-          prog = h > 0 ? Math.min(1, window.scrollY / h) : 0;
+          prog = Math.min(1, Math.max(0, window.scrollY / maxScroll));
         }
         window.addEventListener("scroll", sc, { passive: true, signal: ac.signal });
         sc();
 
-        const onPointerMove = (e: MouseEvent) => {
-          mx = (e.clientX / window.innerWidth - 0.5) * 2;
-          my = (e.clientY / window.innerHeight - 0.5) * 2;
-        };
-        window.addEventListener("pointermove", onPointerMove, sig);
+        if (!isMobile) {
+          const onPointerMove = (e: MouseEvent) => {
+            mx = (e.clientX / window.innerWidth - 0.5) * 2;
+            my = (e.clientY / window.innerHeight - 0.5) * 2;
+          };
+          window.addEventListener("pointermove", onPointerMove, {
+            passive: true,
+            signal: ac.signal,
+          });
+        }
 
         const frame = () => {
+          if (ac.signal.aborted) return;
+          if (document.hidden) {
+            animId = 0;
+            return;
+          }
           const t = (performance.now() - t0) / 1000;
-          cur += (prog - cur) * 0.06;
+          cur += (prog - cur) * 0.08;
 
           const z = -cur * (LEN - 30);
           C.position.set(
@@ -1228,20 +1285,39 @@ export default function PulseExactApp({
           });
 
           if (R) R.render(S, C);
-          animId = requestAnimationFrame(frame);
+          if (!prefersReducedMotion) {
+            animId = requestAnimationFrame(frame);
+          }
         };
+
+        document.addEventListener(
+          "visibilitychange",
+          () => {
+            if (!document.hidden && !prefersReducedMotion && !animId && !ac.signal.aborted) {
+              animId = requestAnimationFrame(frame);
+            }
+          },
+          sig
+        );
+
         frame();
       }
-    }
+    };
+
+    idleTimer = setTimeout(() => {
+      initThreeScene().catch(() => {});
+    }, 60);
 
     return () => {
       ac.abort();
-      cancelAnimationFrame(animId);
+      if (idleTimer) clearTimeout(idleTimer);
+      if (animId) cancelAnimationFrame(animId);
       cleanupCheckout();
       themeObserver?.disconnect();
+      resizeObs?.disconnect();
       R?.dispose();
     };
-  }, [cms]);
+  }, [cms, initialEvents]);
 
   return (
     <div ref={rootRef} className="pulse-home">
@@ -1249,28 +1325,35 @@ export default function PulseExactApp({
       <div className="shade"></div>
 
       {/* Navigation */}
-      <nav>
-        <Link href="/" className="logo" style={{ textDecoration: "none", color: "var(--ink)" }}>
-          <BrandLogo size={32} />
-        </Link>
-        <span className="row" style={{ margin: 0, alignItems: "center" }}>
-          <Link className="btn ghost" href="/events" style={{ padding: "8px 14px", minHeight: "38px" }}>
+      <nav aria-label="Primary navigation">
+        <div className="pulse-nav-top">
+          <Link href="/" className="logo" style={{ textDecoration: "none", color: "var(--ink)" }}>
+            <BrandLogo size={30} />
+          </Link>
+          <span className="pulse-nav-mobile-toggle">
+            <ThemeToggle />
+          </span>
+        </div>
+        <div className="pulse-nav-links">
+          <Link className="btn ghost" href="/events">
             Events
           </Link>
-          <Link className="btn ghost" href="/my-tickets" style={{ padding: "8px 14px", minHeight: "38px" }}>
+          <Link className="btn ghost" href="/my-tickets">
             My Tickets
           </Link>
-          <a className="btn ghost" href="#sponsors" style={{ padding: "8px 14px", minHeight: "38px" }}>
+          <a className="btn ghost" href="#sponsors">
             Get Sponsors
           </a>
-          <Link className="btn ghost" href="/dashboard" style={{ padding: "8px 14px", minHeight: "38px" }}>
+          <Link className="btn ghost" href="/dashboard">
             Organizers
           </Link>
-          <ThemeToggle />
-          <Link className="btn" href="/dashboard?action=create">
+          <span className="pulse-nav-desktop-toggle">
+            <ThemeToggle />
+          </span>
+          <Link className="btn pulse-nav-list-cta" href="/dashboard?action=create">
             List your event
           </Link>
-        </span>
+        </div>
       </nav>
 
       {/* Main Content */}
@@ -1553,16 +1636,12 @@ export default function PulseExactApp({
 
         {/* Promote and Advertise (scoped to logged-in Organizer Account events) */}
         <section id="promote">
-          <h2>Boost &amp; sell out faster</h2>
+          <h2>Promote and boost your event</h2>
           <p className="lead">
             Momentum fills rooms early. Put your event at the top of discovery feeds, homepage
             spotlights, and weekend roundups so interested guests book before tiers run out.
           </p>
-          {!authLoaded ? (
-            <p className="lead" style={{ fontSize: "13px", marginTop: "8px" }}>
-              Checking organizer account…
-            </p>
-          ) : isOrganizerReady ? (
+          {authLoaded && isOrganizerReady ? (
             organizerEvents.length > 0 ? (
               <label style={{ maxWidth: "420px", marginTop: "10px" }}>
                 Your event to boost
@@ -1575,48 +1654,19 @@ export default function PulseExactApp({
                 </select>
               </label>
             ) : (
-              <div
-                className="panel"
-                style={{
-                  padding: "16px 20px",
-                  marginTop: "12px",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "12px",
-                }}
-              >
-                <span style={{ fontSize: "13px", color: "var(--mute)" }}>
-                  Add an event in your dashboard first, then return here anytime to accelerate ticket sales.
-                </span>
-                <Link href="/dashboard?action=create" className="btn" style={{ minHeight: "36px", padding: "6px 14px", fontSize: "12px" }}>
-                  List Event in Dashboard
+              <div className="row" style={{ marginTop: "12px" }}>
+                <Link href="/dashboard?action=create" className="btn">
+                  Promote Now
                 </Link>
               </div>
             )
           ) : (
-            <div
-              className="panel"
-              style={{
-                padding: "16px 20px",
-                marginTop: "12px",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "12px",
-              }}
-            >
-              <span style={{ fontSize: "13px", color: "var(--mute)" }}>
-                Sign in with your organizer account to feature an upcoming event and reach more ticket buyers this week.
-              </span>
+            <div className="row" style={{ marginTop: "12px" }}>
               <Link
                 href="/login?tab=register&next=/dashboard?tab=events"
-                className="btn ghost"
-                style={{ minHeight: "36px", padding: "6px 14px", fontSize: "12px" }}
+                className="btn"
               >
-                Organizer Sign In / Sign Up
+                Promote Now
               </Link>
             </div>
           )}

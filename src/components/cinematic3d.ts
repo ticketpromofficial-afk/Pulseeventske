@@ -49,10 +49,16 @@ export function createCinematic3D(
 ): Cinematic3DAPI {
   if (!canvas || !bgw) return NOOP;
 
+  const isMobile = window.matchMedia("(max-width: 767px)").matches;
   let R: THREE.WebGLRenderer | null = null;
   try {
-    R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-    R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    R = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !isMobile,
+      alpha: false,
+      powerPreference: isMobile ? "low-power" : "high-performance",
+    });
+    R.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75));
     R.toneMapping = THREE.ACESFilmicToneMapping;
     R.toneMappingExposure = dvEl ? 0.85 : 1.05;
   } catch {
@@ -75,12 +81,29 @@ export function createCinematic3D(
   let frameId = 0;
   const rm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  let maxScroll = Math.max(
+    1,
+    document.documentElement.scrollHeight - window.innerHeight
+  );
+  const updateMaxScroll = () => {
+    maxScroll = Math.max(
+      1,
+      document.documentElement.scrollHeight - window.innerHeight
+    );
+  };
+  const resizeObs =
+    typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(updateMaxScroll)
+      : null;
+  resizeObs?.observe(document.body);
+
   function resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
     if (R) R.setSize(w, h, false);
     cam.aspect = w / h;
     cam.updateProjectionMatrix();
+    updateMaxScroll();
   }
   window.addEventListener("resize", resize, { signal: ac.signal });
   resize();
@@ -95,8 +118,7 @@ export function createCinematic3D(
     );
   } else {
     const onWinScroll = () => {
-      const h = document.documentElement.scrollHeight - window.innerHeight;
-      sp = h > 0 ? Math.min(1, window.scrollY / h) : 0;
+      sp = Math.min(1, Math.max(0, window.scrollY / maxScroll));
     };
     window.addEventListener("scroll", onWinScroll, {
       passive: true,
@@ -755,7 +777,7 @@ export function createCinematic3D(
   };
 
   function loop() {
-    if (!open) {
+    if (!open || document.hidden) {
       running = false;
       return;
     }
@@ -769,6 +791,17 @@ export function createCinematic3D(
     }
     frameId = requestAnimationFrame(loop);
   }
+
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden && open && !running && !ac.signal.aborted) {
+        running = true;
+        loop();
+      }
+    },
+    { signal: ac.signal }
+  );
 
   return {
     on(e: { cat: string }) {
@@ -806,6 +839,7 @@ export function createCinematic3D(
       running = false;
       cancelAnimationFrame(frameId);
       themeObserver?.disconnect();
+      resizeObs?.disconnect();
       ac.abort();
       bgw.hidden = true;
       if (glEl) glEl.style.display = "";

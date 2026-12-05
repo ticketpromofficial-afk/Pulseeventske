@@ -1,24 +1,71 @@
 /**
  * M-Pesa Daraja API integration helpers.
- * Handles OAuth authentication, STK Push (Lipa Na M-Pesa Online),
- * Kenyan phone number normalization, and simulated fallbacks for dev/demo.
+ * Handles OAuth authentication (with token caching), STK Push (Lipa Na M-Pesa Online),
+ * EAT timestamp formatting, Kenyan phone number normalization, and simulated fallbacks.
  */
 
-const DARAJA_CONSUMER_KEY = process.env.MPESA_CONSUMER_KEY ?? "";
-const DARAJA_CONSUMER_SECRET = process.env.MPESA_CONSUMER_SECRET ?? "";
-const DARAJA_PASSKEY = process.env.MPESA_PASSKEY ?? "";
-const DARAJA_SHORTCODE = process.env.MPESA_SHORTCODE ?? "174379";
-const DARAJA_STORE_NUMBER = process.env.MPESA_STORE_NUMBER ?? "";
-const DARAJA_TRANSACTION_TYPE =
-  process.env.MPESA_TRANSACTION_TYPE === "CustomerBuyGoodsOnline"
-    ? "CustomerBuyGoodsOnline"
-    : "CustomerPayBillOnline";
-const DARAJA_ENV = process.env.MPESA_ENV ?? "sandbox";
+function getDarajaConfig() {
+  const consumerKey = (process.env.MPESA_CONSUMER_KEY ?? "").trim();
+  const consumerSecret = (process.env.MPESA_CONSUMER_SECRET ?? "").trim();
+  const passkey = (process.env.MPESA_PASSKEY ?? "").trim();
+  const shortcode = (process.env.MPESA_SHORTCODE ?? "174379").trim();
+  const storeNumber = (process.env.MPESA_STORE_NUMBER ?? "").trim();
+  const transactionType =
+    process.env.MPESA_TRANSACTION_TYPE === "CustomerBuyGoodsOnline"
+      ? "CustomerBuyGoodsOnline"
+      : "CustomerPayBillOnline";
+  const env = process.env.MPESA_ENV === "production" ? "production" : "sandbox";
+  const baseUrl =
+    env === "production"
+      ? "https://api.safaricom.co.ke"
+      : "https://sandbox.safaricom.co.ke";
 
-const BASE_URL =
-  DARAJA_ENV === "production"
-    ? "https://api.safaricom.co.ke"
-    : "https://sandbox.safaricom.co.ke";
+  return {
+    consumerKey,
+    consumerSecret,
+    passkey,
+    shortcode,
+    storeNumber,
+    transactionType,
+    env,
+    baseUrl,
+  } as const;
+}
+
+export function isDarajaConfigured(): boolean {
+  const cfg = getDarajaConfig();
+  return Boolean(
+    cfg.consumerKey &&
+      cfg.consumerSecret &&
+      cfg.passkey &&
+      !cfg.consumerKey.includes("your_") &&
+      !cfg.consumerSecret.includes("your_")
+  );
+}
+
+export function getMpesaConfigStatus() {
+  const cfg = getDarajaConfig();
+  return {
+    configured: isDarajaConfigured(),
+    env: cfg.env,
+    transactionType: cfg.transactionType,
+    shortcodeSet: Boolean(cfg.shortcode),
+    storeNumberSet: Boolean(cfg.storeNumber),
+    callbackUrlSet: Boolean(process.env.MPESA_CALLBACK_URL?.trim()),
+    callbackAuthConfigured: Boolean(
+      process.env.MPESA_CALLBACK_SECRET?.trim() ||
+        process.env.ALLOW_UNAUTHENTICATED_MPESA_CALLBACK === "true"
+    ),
+  };
+}
+
+/**
+ * Formats a Daraja timestamp (`YYYYMMDDHHmmss`) in East Africa Time (EAT, UTC+3).
+ */
+export function formatDarajaTimestamp(date: Date = new Date()): string {
+  const eat = new Date(date.getTime() + 3 * 60 * 60 * 1000);
+  return eat.toISOString().replace(/[-T:Z.]/g, "").slice(0, 14);
+}
 
 export interface STKPushParams {
   phone: string;
@@ -98,8 +145,15 @@ interface InMemoryOrder {
   tickets?: { code: string; hash: string }[];
 }
 
+interface CachedDarajaToken {
+  cacheKey: string;
+  token: string;
+  expiresAt: number;
+}
+
 declare global {
   var __pulseOrders: Map<string, InMemoryOrder> | undefined;
+  var __pulseDarajaToken: CachedDarajaToken | undefined;
 }
 
 export const orderStore: Map<string, InMemoryOrder> =
@@ -144,22 +198,30 @@ export function resolveMpesaCallbackUrl(reqOrigin: string): string {
 }
 
 /**
- * Fetches OAuth bearer access token from Safaricom Daraja API
+ * Fetches OAuth bearer access token from Safaricom Daraja API (with in-memory TTL cache).
  */
 export async function getAccessToken(): Promise<string> {
-  if (!DARAJA_CONSUMER_KEY || !DARAJA_CONSUMER_SECRET) {
+  const cfg = getDarajaConfig();
+  if (!cfg.consumerKey || !cfg.consumerSecret) {
     throw new Error("M-Pesa Consumer Key or Secret not configured");
   }
 
+  const cacheKey = `${cfg.env}:${cfg.consumerKey}`;
+  const cached = globalThis.__pulseDarajaToken;
+  if (cached && cached.cacheKey === cacheKey && cached.expiresAt > Date.now()) {
+    return cached.token;
+  }
+
   const auth = Buffer.from(
-    `${DARAJA_CONSUMER_KEY}:${DARAJA_CONSUMER_SECRET}`
+    `${cfg.consumerKey}:${cfg.consumerSecret}`
   ).toString("base64");
 
   const res = await fetch(
-    `${BASE_URL}/oauth/v1/generate?grant_type=client_credentials`,
+    `${cfg.baseUrl}/oauth/v1/generate?grant_type=client_credentials`,
     {
       headers: { Authorization: `Basic ${auth}` },
       cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
     }
   );
 
@@ -169,7 +231,17 @@ export async function getAccessToken(): Promise<string> {
   }
 
   const data = await res.json();
-  return data.access_token;
+  const token = String(data.access_token || "");
+  if (!token) {
+    throw new Error("Daraja OAuth response missing access_token");
+  }
+  const expiresInSec = Math.max(120, Number(data.expires_in) || 3599);
+  globalThis.__pulseDarajaToken = {
+    cacheKey,
+    token,
+    expiresAt: Date.now() + (expiresInSec - 60) * 1000,
+  };
+  return token;
 }
 
 /**
@@ -186,27 +258,25 @@ export async function initiateSTKPush(
   }
 
   // If live credentials are available, invoke Safaricom Daraja
-  if (DARAJA_CONSUMER_KEY && DARAJA_CONSUMER_SECRET && DARAJA_PASSKEY) {
+  if (isDarajaConfigured()) {
+    const cfg = getDarajaConfig();
     const token = await getAccessToken();
-    const timestamp = new Date()
-      .toISOString()
-      .replace(/[-T:Z.]/g, "")
-      .slice(0, 14);
+    const timestamp = formatDarajaTimestamp();
     const password = Buffer.from(
-      `${DARAJA_SHORTCODE}${DARAJA_PASSKEY}${timestamp}`
+      `${cfg.shortcode}${cfg.passkey}${timestamp}`
     ).toString("base64");
 
     const partyB =
-      DARAJA_TRANSACTION_TYPE === "CustomerBuyGoodsOnline" && DARAJA_STORE_NUMBER
-        ? DARAJA_STORE_NUMBER
-        : DARAJA_SHORTCODE;
+      cfg.transactionType === "CustomerBuyGoodsOnline" && cfg.storeNumber
+        ? cfg.storeNumber
+        : cfg.shortcode;
 
     const payload = {
-      BusinessShortCode: DARAJA_SHORTCODE,
+      BusinessShortCode: cfg.shortcode,
       Password: password,
       Timestamp: timestamp,
-      TransactionType: DARAJA_TRANSACTION_TYPE,
-      Amount: Math.round(params.amount),
+      TransactionType: cfg.transactionType,
+      Amount: Math.max(1, Math.round(params.amount)),
       PartyA: norm.phone,
       PartyB: partyB,
       PhoneNumber: norm.phone,
@@ -215,13 +285,14 @@ export async function initiateSTKPush(
       TransactionDesc: (params.description || `TicketProm ${params.accountRef}`).slice(0, 13),
     };
 
-    const res = await fetch(`${BASE_URL}/mpesa/stkpush/v1/processrequest`, {
+    const res = await fetch(`${cfg.baseUrl}/mpesa/stkpush/v1/processrequest`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15_000),
     });
 
     const data = await res.json();
@@ -265,34 +336,28 @@ export interface STKQueryResponse {
 export async function querySTKPush(
   checkoutRequestId: string
 ): Promise<STKQueryResponse> {
-  if (
-    DARAJA_CONSUMER_KEY &&
-    DARAJA_CONSUMER_SECRET &&
-    DARAJA_PASSKEY &&
-    !DARAJA_CONSUMER_KEY.includes("your_")
-  ) {
+  if (isDarajaConfigured()) {
+    const cfg = getDarajaConfig();
     const token = await getAccessToken();
-    const timestamp = new Date()
-      .toISOString()
-      .replace(/[-T:Z.]/g, "")
-      .slice(0, 14);
+    const timestamp = formatDarajaTimestamp();
     const password = Buffer.from(
-      `${DARAJA_SHORTCODE}${DARAJA_PASSKEY}${timestamp}`
+      `${cfg.shortcode}${cfg.passkey}${timestamp}`
     ).toString("base64");
 
-    const res = await fetch(`${BASE_URL}/mpesa/stkpushquery/v1/query`, {
+    const res = await fetch(`${cfg.baseUrl}/mpesa/stkpushquery/v1/query`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        BusinessShortCode: DARAJA_SHORTCODE,
+        BusinessShortCode: cfg.shortcode,
         Password: password,
         Timestamp: timestamp,
         CheckoutRequestID: checkoutRequestId,
       }),
       cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
     });
 
     const data = await res.json();

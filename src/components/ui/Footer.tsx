@@ -82,8 +82,6 @@ export default function Footer({ initialCms }: { initialCms?: SiteCmsData }) {
             {cms.about.contactEmail}
             <br />
             {cms.about.contactPhone}
-            <br />
-            {cms.about.location}
           </p>
           <div className="flex gap-3 mt-4">
             {cms.footer.socials.map((s) => (

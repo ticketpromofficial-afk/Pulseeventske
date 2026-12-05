@@ -106,11 +106,11 @@ export const DEFAULT_PARTNERS: CmsPartnerBrand[] = [
 export const DEFAULT_CMS: SiteCmsData = {
   hero: {
     eyebrow: "Nairobi • Mombasa • Diani • Nakuru • Kisumu • Eldoret",
-    headlinePrefix: "Your next ",
-    headlineHighlight: "unforgettable Kenyan night",
-    headlineSuffix: " starts right here.",
+    headlinePrefix: "Your ",
+    headlineHighlight: "unforgettable experiences",
+    headlineSuffix: " starts here.",
     subtitle:
-      "Great nights shouldn't start in a queue. Find standout concerts, cultural festivals, comedy shows, and industry gatherings across Kenya. Reserve your place in seconds and walk straight in from your phone.",
+      "Skip the queues. Discover standout concerts, cultural festivals, comedy shows, and industry gatherings across Kenya. Reserve your place in seconds and walk straight in from your phone.",
     primaryCta: "Find events",
     secondaryCta: "List your event",
     announcementActive: false,
@@ -147,7 +147,7 @@ export const DEFAULT_CMS: SiteCmsData = {
     brandName: "TicketProm",
     tagline:
       "TicketProm is Kenya's ticketing, event promotion, and brand sponsorship platform.",
-    copyright: "© 2026 TicketProm. Nairobi, Kenya.",
+    copyright: "© 2026 TicketProm. All rights reserved.",
     socials: [
       { label: "X", url: "https://x.com" },
       { label: "IG", url: "https://instagram.com" },
@@ -248,10 +248,15 @@ export type CmsKey = (typeof CMS_KEYS)[number];
 export async function getSiteCms(): Promise<SiteCmsData> {
   if (!supabaseAdmin) return DEFAULT_CMS;
 
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { data, error } = await supabaseAdmin
+    const queryPromise = supabaseAdmin
       .from("site_settings")
       .select("key, value");
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("CMS query timeout")), 3500);
+    });
+    const { data, error } = await Promise.race([queryPromise, timeoutPromise]);
 
     if (error || !data || data.length === 0) {
       return DEFAULT_CMS;
@@ -273,9 +278,24 @@ export async function getSiteCms(): Promise<SiteCmsData> {
       const val = row.value;
       if (!val || typeof val !== "object") continue;
 
-      if (k === "hero") merged.hero = { ...DEFAULT_CMS.hero, ...val };
+      if (k === "hero") {
+        merged.hero = { ...DEFAULT_CMS.hero, ...val };
+        if (merged.hero.headlineHighlight === "unforgettable Kenyan night") {
+          merged.hero.headlinePrefix = DEFAULT_CMS.hero.headlinePrefix;
+          merged.hero.headlineHighlight = DEFAULT_CMS.hero.headlineHighlight;
+          merged.hero.headlineSuffix = DEFAULT_CMS.hero.headlineSuffix;
+        }
+        if (merged.hero.subtitle?.startsWith("Great nights shouldn't")) {
+          merged.hero.subtitle = DEFAULT_CMS.hero.subtitle;
+        }
+      }
       if (k === "about") merged.about = { ...DEFAULT_CMS.about, ...val };
-      if (k === "footer") merged.footer = { ...DEFAULT_CMS.footer, ...val };
+      if (k === "footer") {
+        merged.footer = { ...DEFAULT_CMS.footer, ...val };
+        if (merged.footer.copyright === "© 2026 TicketProm. Nairobi, Kenya.") {
+          merged.footer.copyright = DEFAULT_CMS.footer.copyright;
+        }
+      }
       if (k === "promo_packages" && Array.isArray(val)) {
         merged.promo_packages = val as CmsPromoPackage[];
       }
@@ -296,5 +316,7 @@ export async function getSiteCms(): Promise<SiteCmsData> {
     return merged;
   } catch {
     return DEFAULT_CMS;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { createCinematic3D } from "@/components/cinematic3d";
+import type { Cinematic3DAPI } from "@/components/cinematic3d";
 
 interface CinematicEventBackdropProps {
   category: string;
@@ -18,11 +18,22 @@ export default function CinematicEventBackdrop({
     const canvas = canvasRef.current;
     if (!bgw || !canvas) return;
 
-    const api = createCinematic3D(bgw, canvas, null, null);
-    api.on({ cat: category });
+    let cancelled = false;
+    let api: Cinematic3DAPI | null = null;
+    const timer = setTimeout(() => {
+      import("@/components/cinematic3d")
+        .then(({ createCinematic3D }) => {
+          if (cancelled) return;
+          api = createCinematic3D(bgw, canvas, null, null);
+          api.on({ cat: category });
+        })
+        .catch(() => {});
+    }, 60);
 
     return () => {
-      api.destroy();
+      cancelled = true;
+      clearTimeout(timer);
+      api?.destroy();
     };
   }, [category]);
 
