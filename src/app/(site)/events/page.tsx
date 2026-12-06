@@ -29,7 +29,10 @@ export const metadata: Metadata = {
 };
 
 export default async function EventsPage() {
-  const { events } = await getPublishedEvents().catch(() => ({ events: [] }));
+  const { events, source } = await getPublishedEvents().catch(() => ({
+    events: [],
+    source: "memory" as const,
+  }));
 
   const collectionJsonLd = {
     "@context": "https://schema.org",
@@ -58,7 +61,7 @@ export default async function EventsPage() {
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-2">
           <BackButton fallbackHref="/" label="Back to home" />
         </div>
-        <EventsSection initialEvents={events} />
+        <EventsSection initialEvents={events} dataSource={source} />
       </main>
       <Footer />
     </>

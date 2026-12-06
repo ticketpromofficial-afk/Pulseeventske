@@ -5,6 +5,7 @@ import { getSiteCms } from "@/lib/cms";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { sanitizeUrl } from "@/lib/sanitize";
 import {
+  buildEventSlug,
   EVENT_CATEGORIES,
   FALLBACK_SEED_EVENTS,
   getPublishedEvents,
@@ -79,6 +80,7 @@ export async function POST(req: NextRequest) {
       title,
       cat,
       date,
+      endsAt,
       venue,
       county,
       desc,
@@ -90,11 +92,15 @@ export async function POST(req: NextRequest) {
       promoVideoUrl,
       backgroundVideoUrl,
       event_format,
+      fee_mode,
+      gate_instructions,
+      stream_url,
     } = body;
 
     const safePosterUrl = sanitizeUrl(posterUrl);
     const safePromoVideoUrl = sanitizeUrl(promoVideoUrl);
     const safeBgVideoUrl = sanitizeUrl(backgroundVideoUrl);
+    const safeStreamUrl = sanitizeUrl(stream_url);
 
     if (!title || !cat || !venue) {
       return NextResponse.json(
@@ -107,13 +113,7 @@ export async function POST(req: NextRequest) {
     const cleanVenue = String(venue).trim().slice(0, 120);
     const cleanDesc = String(desc || "").trim().slice(0, 2000);
     const hue = EVENT_CATEGORIES[cat] ?? 0;
-    const slug =
-      cleanTitle
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)+/g, "") +
-      "-" +
-      Date.now().toString(36);
+    const slug = buildEventSlug(null, cleanTitle, true);
 
     const auth = await getAuthContext();
     const cms = await getSiteCms();
@@ -144,31 +144,52 @@ export async function POST(req: NextRequest) {
       const startsAt = !isNaN(parsedDate.getTime())
         ? parsedDate.toISOString()
         : new Date(Date.now() + 14 * 86400000).toISOString();
+      const parsedEnd = endsAt ? new Date(endsAt) : null;
+      const resolvedEndsAt =
+        parsedEnd && !isNaN(parsedEnd.getTime()) ? parsedEnd.toISOString() : null;
 
-      const { data: dbEvent, error: eventErr } = await supabaseAdmin
+      const baseInsert: Record<string, unknown> = {
+        organizer_id: auth?.user.id || null,
+        title: cleanTitle,
+        slug,
+        category: cat,
+        description: cleanDesc,
+        venue: cleanVenue,
+        county: county || cleanVenue.split(",").pop()?.trim() || "Nairobi",
+        starts_at: startsAt,
+        ends_at: resolvedEndsAt,
+        poster_url: safePosterUrl,
+        theme_hue: hue,
+        status: initialStatus,
+        promo_level: 0,
+        event_format: event_format || "in_person",
+        stream_url: safeStreamUrl,
+        gate_instructions: gate_instructions ? String(gate_instructions).slice(0, 300) : null,
+        event_config: {
+          ...(safePromoVideoUrl ? { promoVideoUrl: safePromoVideoUrl } : {}),
+          ...(safeBgVideoUrl ? { backgroundVideoUrl: safeBgVideoUrl } : {}),
+        },
+        submitted_by_email: email || auth?.user.email || null,
+      };
+
+      let { data: dbEvent, error: eventErr } = await supabaseAdmin
         .from("events")
         .insert({
-          organizer_id: auth?.user.id || null,
-          title: cleanTitle,
-          slug,
-          category: cat,
-          description: cleanDesc,
-          venue: cleanVenue,
-          county: county || cleanVenue.split(",").pop()?.trim() || "Nairobi",
-          starts_at: startsAt,
-          poster_url: safePosterUrl,
-          theme_hue: hue,
-          status: initialStatus,
-          promo_level: 0,
-          event_format: event_format || "in_person",
-          event_config: {
-            ...(safePromoVideoUrl ? { promoVideoUrl: safePromoVideoUrl } : {}),
-            ...(safeBgVideoUrl ? { backgroundVideoUrl: safeBgVideoUrl } : {}),
-          },
-          submitted_by_email: email || auth?.user.email || null,
+          ...baseInsert,
+          fee_mode: fee_mode === "absorb" ? "absorb" : "pass_to_buyer",
         })
         .select()
         .single();
+
+      if (eventErr && /column|does not exist/i.test(eventErr.message || "")) {
+        const retry = await supabaseAdmin
+          .from("events")
+          .insert(baseInsert)
+          .select()
+          .single();
+        dbEvent = retry.data;
+        eventErr = retry.error;
+      }
 
       if (eventErr || !dbEvent) {
         console.error("Supabase insert event error:", eventErr);
@@ -180,15 +201,47 @@ export async function POST(req: NextRequest) {
 
       const tierInputs =
         Array.isArray(tiers) && tiers.length > 0
-          ? tiers.map((t: { name?: string; price?: number; capacity?: number; perks?: string[] }) => ({
-              event_id: dbEvent.id,
-              name: String(t.name || "General Admission").slice(0, 60),
-              price_kes: Math.max(0, Math.round(Number(t.price) || 0)),
-              capacity: Math.max(1, Math.round(Number(t.capacity) || 100)),
-              sold: 0,
-              reserved: 0,
-              perks: Array.isArray(t.perks) ? t.perks : [],
-            }))
+          ? tiers.map(
+              (t: {
+                name?: string;
+                price?: number;
+                price_kes?: number;
+                capacity?: number;
+                perks?: string[];
+                tier_type?: string;
+                sales_end?: string | null;
+                compare_at_price_kes?: number | null;
+                badge_text?: string | null;
+                group_discount_min_qty?: number | null;
+                group_discount_pct?: number;
+              }) => ({
+                event_id: dbEvent.id,
+                name: String(t.name || "General Admission").slice(0, 60),
+                price_kes: Math.max(
+                  0,
+                  Math.round(Number(t.price_kes ?? t.price) || 0)
+                ),
+                capacity: Math.max(1, Math.round(Number(t.capacity) || 100)),
+                sold: 0,
+                reserved: 0,
+                perks: Array.isArray(t.perks) ? t.perks : [],
+                tier_type: t.tier_type || "general",
+                sales_end: t.sales_end || null,
+                group_discount_min_qty: t.group_discount_min_qty
+                  ? Math.max(2, Math.round(Number(t.group_discount_min_qty)))
+                  : null,
+                group_discount_pct: Math.max(
+                  0,
+                  Math.min(90, Math.round(Number(t.group_discount_pct) || 0))
+                ),
+                ...(t.compare_at_price_kes && Number(t.compare_at_price_kes) > 0
+                  ? { compare_at_price_kes: Math.round(Number(t.compare_at_price_kes)) }
+                  : {}),
+                ...(t.badge_text
+                  ? { badge_text: String(t.badge_text).trim().slice(0, 32) }
+                  : {}),
+              })
+            )
           : [
               {
                 event_id: dbEvent.id,
@@ -201,10 +254,25 @@ export async function POST(req: NextRequest) {
               },
             ];
 
-      const { data: dbTiers, error: tierErr } = await supabaseAdmin
+      let { data: dbTiers, error: tierErr } = await supabaseAdmin
         .from("ticket_tiers")
         .insert(tierInputs)
         .select();
+
+      if (tierErr && /column|does not exist/i.test(tierErr.message || "")) {
+        const legacyTiers = tierInputs.map((row) => {
+          const copy = { ...row } as Record<string, unknown>;
+          delete copy.compare_at_price_kes;
+          delete copy.badge_text;
+          return copy;
+        });
+        const retry = await supabaseAdmin
+          .from("ticket_tiers")
+          .insert(legacyTiers)
+          .select();
+        dbTiers = retry.data;
+        tierErr = retry.error;
+      }
 
       if (tierErr) {
         console.error("Supabase insert tier error:", tierErr);

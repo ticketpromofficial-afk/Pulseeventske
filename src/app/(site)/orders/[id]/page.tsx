@@ -3,7 +3,7 @@
 import { Suspense, use, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Check, Download, ExternalLink, Share2, Ticket as TicketIcon, Video } from "lucide-react";
+import { Check, Download, ExternalLink, Mail, Share2, Ticket as TicketIcon, Video } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import Footer from "@/components/ui/Footer";
 import BackButton from "@/components/ui/BackButton";
@@ -60,6 +60,9 @@ function OrderHubContent({ id }: { id: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [downloadingAll, setDownloadingAll] = useState(false);
+  const [emailInput, setEmailInput] = useState("");
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailStatusMsg, setEmailStatusMsg] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -76,7 +79,10 @@ function OrderHubContent({ id }: { id: string }) {
         return data.order as OrderDetails;
       })
       .then((ord) => {
-        if (active) setOrder(ord);
+        if (active) {
+          setOrder(ord);
+          setEmailInput(ord.buyerEmail || "");
+        }
       })
       .catch((err) => {
         if (active) setError(err instanceof Error ? err.message : "Could not load order.");
@@ -113,6 +119,41 @@ function OrderHubContent({ id }: { id: string }) {
       );
     } finally {
       setDownloadingAll(false);
+    }
+  };
+
+  const handleSendOrderEmail = async () => {
+    if (!order) return;
+    setEmailSending(true);
+    setEmailStatusMsg("");
+    try {
+      const qs = token ? `?token=${encodeURIComponent(token)}` : "";
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(order.id)}/resend-email${qs}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: emailInput.trim() || undefined,
+            token: token || undefined,
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setEmailStatusMsg(data.error || "Could not send confirmation email.");
+      } else {
+        setOrder((prev) =>
+          prev ? { ...prev, buyerEmail: data.recipient || prev.buyerEmail } : prev
+        );
+        setEmailStatusMsg(
+          `Confirmation email with QR passes sent to ${data.recipient}.`
+        );
+      }
+    } catch {
+      setEmailStatusMsg("Network error sending email confirmation.");
+    } finally {
+      setEmailSending(false);
     }
   };
 
@@ -194,6 +235,41 @@ function OrderHubContent({ id }: { id: string }) {
                   <b className="font-mono">{order.phoneMasked}</b>
                 </div>
               </div>
+
+              {order.status === "paid" && (
+                <div className="mt-4 pt-4 border-t border-[var(--line)] space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--mute)] flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-[var(--b)]" /> Email Confirmation &amp; QR Copy
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="email"
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      placeholder="you@example.com"
+                      className="flex-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSendOrderEmail}
+                      disabled={emailSending}
+                      className="btn-secondary text-xs whitespace-nowrap"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      {emailSending
+                        ? "Sending…"
+                        : order.buyerEmail
+                        ? "Resend Confirmation Email"
+                        : "Send Confirmation Email"}
+                    </button>
+                  </div>
+                  {emailStatusMsg && (
+                    <p className="text-xs text-[var(--b)] font-medium">
+                      {emailStatusMsg}
+                    </p>
+                  )}
+                </div>
+              )}
 
               {safeStreamUrl && (
                 <div className="mt-4 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-3">

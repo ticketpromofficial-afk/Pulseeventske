@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { validateOrganizerSignup } from "@/lib/organizer-auth";
+import { sendOrganizerWelcomeEmail } from "@/lib/notifications";
 
 export async function POST(req: NextRequest) {
   const ip = getClientIp(req);
@@ -138,6 +139,20 @@ export async function POST(req: NextRequest) {
       metadata: { organizationName, phone },
       req,
     });
+
+    const baseUrl = (
+      process.env.NEXT_PUBLIC_BASE_URL ||
+      req.nextUrl.origin ||
+      "https://ticketprom.co.ke"
+    ).replace(/\/$/, "");
+
+    sendOrganizerWelcomeEmail({
+      toEmail: email,
+      name: fullName,
+      organizationName,
+      dashboardUrl: `${baseUrl}/dashboard`,
+      loginUrl: `${baseUrl}/login`,
+    }).catch(() => {});
 
     return NextResponse.json(
       {

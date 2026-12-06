@@ -3,6 +3,8 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireRole, logAudit } from "@/lib/auth";
 import { sanitizeUrl } from "@/lib/sanitize";
 import { dispatchWaitlistAlerts } from "@/lib/waitlist";
+import { buildEventSlug } from "@/lib/events-data";
+import { sendEventStatusEmail } from "@/lib/notifications";
 
 export async function PATCH(
   req: NextRequest,
@@ -62,6 +64,23 @@ export async function PATCH(
           ? sanitizeUrl(body[key])
           : body[key];
     }
+  }
+
+  if (typeof body.slug === "string" && body.slug.trim()) {
+    const nextSlug = buildEventSlug(body.slug, String(body.title || "event"), false);
+    const { data: dupSlug } = await supabaseAdmin
+      .from("events")
+      .select("id")
+      .eq("slug", nextSlug)
+      .neq("id", id)
+      .maybeSingle();
+    if (dupSlug) {
+      return NextResponse.json(
+        { error: `The URL slug "${nextSlug}" is already in use by another event.` },
+        { status: 409 }
+      );
+    }
+    updateFields.slug = nextSlug;
   }
 
   if (body.promo_video_url !== undefined || body.background_video_url !== undefined) {
@@ -177,18 +196,55 @@ export async function PATCH(
       }
 
       if (t.id) {
-        await supabaseAdmin
+        let { error: tUpdErr } = await supabaseAdmin
           .from("ticket_tiers")
           .update(tierPayload)
           .eq("id", t.id)
           .eq("event_id", id);
+
+        if (tUpdErr && /column|does not exist/i.test(tUpdErr.message || "")) {
+          const legacyTier = { ...tierPayload };
+          delete legacyTier.compare_at_price_kes;
+          delete legacyTier.badge_text;
+          const retry = await supabaseAdmin
+            .from("ticket_tiers")
+            .update(legacyTier)
+            .eq("id", t.id)
+            .eq("event_id", id);
+          tUpdErr = retry.error;
+        }
+        if (tUpdErr) {
+          return NextResponse.json(
+            { error: `Failed to update tier "${tierPayload.name}": ${tUpdErr.message}` },
+            { status: 400 }
+          );
+        }
       } else {
-        await supabaseAdmin.from("ticket_tiers").insert({
+        let { error: tInsErr } = await supabaseAdmin.from("ticket_tiers").insert({
           event_id: id,
           ...tierPayload,
           sold: 0,
           reserved: 0,
         });
+
+        if (tInsErr && /column|does not exist/i.test(tInsErr.message || "")) {
+          const legacyTier = { ...tierPayload };
+          delete legacyTier.compare_at_price_kes;
+          delete legacyTier.badge_text;
+          const retry = await supabaseAdmin.from("ticket_tiers").insert({
+            event_id: id,
+            ...legacyTier,
+            sold: 0,
+            reserved: 0,
+          });
+          tInsErr = retry.error;
+        }
+        if (tInsErr) {
+          return NextResponse.json(
+            { error: `Failed to create tier "${tierPayload.name}": ${tInsErr.message}` },
+            { status: 400 }
+          );
+        }
       }
     }
   }
@@ -223,6 +279,48 @@ export async function PATCH(
     metadata: { title: updated.title, status: updated.status },
     req,
   });
+
+  if (
+    body.status &&
+    body.status !== existing.status &&
+    (updated.status === "published" || updated.status === "cancelled")
+  ) {
+    let recipientEmail: string | null =
+      typeof updated.submitted_by_email === "string" && updated.submitted_by_email
+        ? updated.submitted_by_email
+        : null;
+    let recipientName: string | null = null;
+
+    if (updated.organizer_id) {
+      const { data: orgProfile } = await supabaseAdmin
+        .from("profiles")
+        .select("email, full_name, organization_name")
+        .eq("id", updated.organizer_id)
+        .maybeSingle();
+      if (!recipientEmail && orgProfile?.email) {
+        recipientEmail = orgProfile.email;
+      }
+      recipientName =
+        orgProfile?.full_name || orgProfile?.organization_name || null;
+    }
+
+    if (recipientEmail) {
+      const baseUrl = (
+        process.env.NEXT_PUBLIC_BASE_URL ||
+        req.nextUrl.origin ||
+        "https://ticketprom.co.ke"
+      ).replace(/\/$/, "");
+      sendEventStatusEmail({
+        toEmail: recipientEmail,
+        organizerName: recipientName,
+        eventTitle: updated.title,
+        status: updated.status,
+        reason: updated.rejection_reason || body.rejection_reason || null,
+        eventUrl: `${baseUrl}/events/${updated.slug || id}`,
+        dashboardUrl: `${baseUrl}/dashboard`,
+      }).catch(() => {});
+    }
+  }
 
   return NextResponse.json({
     success: true,

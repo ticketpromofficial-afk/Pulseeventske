@@ -35,9 +35,11 @@ interface OrganizerEventSummary {
 export default function PulseExactApp({
   cms = DEFAULT_CMS,
   initialEvents,
+  dataSource,
 }: {
   cms?: SiteCmsData;
   initialEvents?: PublicEvent[];
+  dataSource?: "supabase" | "memory";
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const toastRef = useRef<(m: string) => void>(() => {});
@@ -268,7 +270,9 @@ export default function PulseExactApp({
       new URLSearchParams(window.location.search).get("ref")?.trim().toUpperCase() ||
       "";
     let events: PulseEvent[] =
-      initialEvents && initialEvents.length > 0
+      dataSource === "supabase"
+        ? initialEvents ?? []
+        : initialEvents && initialEvents.length > 0
         ? initialEvents
         : FALLBACK_SEED_EVENTS;
 
@@ -465,6 +469,8 @@ export default function PulseExactApp({
                 )}">${totalRem <= 0 ? "Join Waitlist" : "Get Tickets"}</a></div></div></article>`;
               })
               .join("")
+          : events.length === 0
+          ? '<p class="lead">No upcoming events published yet. Check back soon or list your event.</p>'
           : '<p class="lead">Nothing under this filter right now. Try another search, county, or date.</p>';
       }
     }
@@ -1462,7 +1468,7 @@ export default function PulseExactApp({
       resizeObs?.disconnect();
       R?.dispose();
     };
-  }, [cms, initialEvents]);
+  }, [cms, initialEvents, dataSource]);
 
   return (
     <div ref={rootRef} className="pulse-home">

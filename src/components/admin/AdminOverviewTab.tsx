@@ -1,7 +1,33 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Mail, Sparkles } from "lucide-react";
 import { formatKES } from "@/lib/format";
+
+interface AdminAiBrief {
+  provider: string;
+  headline: string;
+  healthScore: number;
+  highlights: string[];
+  risks: Array<{
+    severity: "high" | "medium" | "low";
+    title: string;
+    detail: string;
+    targetTab?: string;
+  }>;
+  submissionFlags: Array<{
+    eventId: string;
+    title: string;
+    status: "ready" | "needs_review";
+    notes: string[];
+  }>;
+  recommendedActions: Array<{
+    label: string;
+    detail: string;
+    tab: string;
+  }>;
+}
 
 export interface OverviewData {
   kpis: {
@@ -48,6 +74,25 @@ export interface OverviewData {
     entity_id?: string | null;
     created_at: string;
   }>;
+  readiness?: {
+    database: "ok" | "unconfigured" | "error";
+    storageBucketReady: boolean;
+    publishedEventsCount: number;
+    mpesa: {
+      configured: boolean;
+      env: string;
+      callbackUrlSet: boolean;
+      callbackAuthConfigured: boolean;
+    };
+    smsConfigured: boolean;
+    emailConfigured: boolean;
+    cronSecretConfigured: boolean;
+    ai?: {
+      provider: string;
+      externalConfigured: boolean;
+      model: string;
+    };
+  };
 }
 
 export default function AdminOverviewTab({
@@ -63,6 +108,83 @@ export default function AdminOverviewTab({
   onNavigate: (tab: string) => void;
   onExpireStale: () => void;
 }) {
+  const [aiBrief, setAiBrief] = useState<AdminAiBrief | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [testEmailSending, setTestEmailSending] = useState(false);
+  const [testEmailStatus, setTestEmailStatus] = useState("");
+  const [testAiLoading, setTestAiLoading] = useState(false);
+  const [testAiStatus, setTestAiStatus] = useState("");
+
+  const handleTestAi = async () => {
+    setTestAiLoading(true);
+    setTestAiStatus("");
+    try {
+      const res = await fetch("/api/admin/ai-test", { method: "POST" });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        setTestAiStatus(
+          `AI active via ${json.provider.toUpperCase()} (${json.model}) in ${json.latencyMs}ms.`
+        );
+      } else {
+        setTestAiStatus(json.error || "Gemini connection test failed.");
+      }
+    } catch {
+      setTestAiStatus("Network error testing Gemini AI.");
+    } finally {
+      setTestAiLoading(false);
+    }
+  };
+
+  const fetchAiBrief = async () => {
+    setAiLoading(true);
+    try {
+      const res = await fetch("/api/ai/admin-insights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const json = await res.json();
+      if (res.ok && json?.insights) {
+        setAiBrief(json.insights);
+      }
+    } catch {
+      // Non-blocking
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (data && !aiBrief && !aiLoading) {
+      fetchAiBrief().catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(data)]);
+
+  const handleSendTestEmail = async () => {
+    setTestEmailSending(true);
+    setTestEmailStatus("");
+    try {
+      const res = await fetch("/api/admin/email-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setTestEmailStatus(
+          `Test confirmation sent via ${json.provider} to ${json.recipient}${json.simulated ? " (simulated)" : ""}.`
+        );
+      } else {
+        setTestEmailStatus(json.error || "Email test failed.");
+      }
+    } catch {
+      setTestEmailStatus("Network error running email test.");
+    } finally {
+      setTestEmailSending(false);
+    }
+  };
+
   if (!data) {
     return (
       <div className="panel p-8 text-center text-sm text-[var(--mute)]">
@@ -71,7 +193,7 @@ export default function AdminOverviewTab({
     );
   }
 
-  const { kpis, pendingReviews, events, recentAudit } = data;
+  const { kpis, pendingReviews, events, recentAudit, readiness } = data;
   const checkInPct =
     kpis.totalTicketsIssued > 0
       ? Math.round((kpis.checkedInCount / kpis.totalTicketsIssued) * 100)
@@ -154,6 +276,232 @@ export default function AdminOverviewTab({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Production Readiness Checklist */}
+      {readiness && (
+        <div className="panel !p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 className="text-base font-bold" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+              Live Launch Readiness
+            </h3>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleSendTestEmail}
+                disabled={testEmailSending}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-xs font-semibold cursor-pointer"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                {testEmailSending ? "Sending Test…" : "Test Resend Email"}
+              </button>
+              <button
+                type="button"
+                onClick={handleTestAi}
+                disabled={testAiLoading}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/30 text-xs font-semibold cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {testAiLoading ? "Testing Gemini…" : "Test Gemini AI"}
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("events")}
+                className="text-xs text-[var(--a)] hover:underline bg-transparent border-0 cursor-pointer"
+              >
+                Manage Events →
+              </button>
+            </div>
+          </div>
+          {testEmailStatus && (
+            <div className="mb-3 px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--line)] text-xs text-emerald-300">
+              {testEmailStatus}
+            </div>
+          )}
+          {testAiStatus && (
+            <div className="mb-3 px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--line)] text-xs text-sky-300">
+              {testAiStatus}
+            </div>
+          )}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 text-xs">
+            {[
+              {
+                label: "Database",
+                ok: readiness.database === "ok",
+                detail: readiness.database === "ok" ? "Connected" : readiness.database,
+              },
+              {
+                label: "Media Storage",
+                ok: readiness.storageBucketReady,
+                detail: readiness.storageBucketReady ? "Bucket Ready" : "Check Bucket",
+              },
+              {
+                label: "Published Events",
+                ok: readiness.publishedEventsCount > 0,
+                detail: `${readiness.publishedEventsCount} Live`,
+              },
+              {
+                label: "M-Pesa Daraja",
+                ok: readiness.mpesa.configured && readiness.mpesa.callbackAuthConfigured,
+                detail: `${readiness.mpesa.env}${readiness.mpesa.configured ? "" : " (Demo)"}`,
+              },
+              {
+                label: "SMS (AT)",
+                ok: readiness.smsConfigured,
+                detail: readiness.smsConfigured ? "Live" : "Simulated",
+              },
+              {
+                label: "Email & Cron",
+                ok: readiness.emailConfigured && readiness.cronSecretConfigured,
+                detail:
+                  readiness.emailConfigured && readiness.cronSecretConfigured
+                    ? "Configured"
+                    : !readiness.emailConfigured && !readiness.cronSecretConfigured
+                    ? "Simulated / No Cron"
+                    : !readiness.emailConfigured
+                    ? "Email Simulated"
+                    : "No CRON_SECRET",
+              },
+              {
+                label: "AI Engine",
+                ok: true,
+                detail: readiness.ai?.externalConfigured
+                  ? `${readiness.ai.provider} (${readiness.ai.model})`
+                  : "Built-in NLP",
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--line)]"
+              >
+                <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <span className="font-semibold text-[var(--ink)]">{item.label}</span>
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      item.ok ? "bg-emerald-400" : "bg-amber-400"
+                    }`}
+                  />
+                </div>
+                <div className="text-[11px] text-[var(--mute)]">{item.detail}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* AI Operations Brief */}
+      <div className="panel !p-5 border-emerald-500/30">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-emerald-400" />
+            <h3 className="text-base font-bold" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+              AI Operations Brief
+            </h3>
+            {aiBrief && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                Score {aiBrief.healthScore}/100
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={fetchAiBrief}
+            disabled={aiLoading}
+            className="text-xs px-2.5 py-1 rounded-lg bg-white/5 border border-[var(--line)] text-[var(--ink)] hover:border-[var(--a)] cursor-pointer"
+          >
+            {aiLoading ? "Analyzing…" : "↻ Refresh AI Brief"}
+          </button>
+        </div>
+
+        {!aiBrief ? (
+          <p className="text-xs text-[var(--mute)]">
+            {aiLoading ? "Analyzing live orders, event sell-through, and review queue…" : "Click Refresh AI Brief for operational analysis."}
+          </p>
+        ) : (
+          <div className="space-y-4">
+            <div className="text-sm font-semibold text-[var(--ink)]">
+              {aiBrief.headline}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div className="space-y-1.5 p-3 rounded-xl bg-[var(--bg)] border border-[var(--line)]">
+                <div className="text-[10px] font-bold uppercase text-[var(--mute)]">Key Signals</div>
+                {aiBrief.highlights.map((h, i) => (
+                  <p key={i} className="text-[var(--ink)]">• {h}</p>
+                ))}
+              </div>
+              <div className="space-y-1.5 p-3 rounded-xl bg-[var(--bg)] border border-[var(--line)]">
+                <div className="text-[10px] font-bold uppercase text-[var(--mute)]">Priority Risks &amp; Flags</div>
+                {aiBrief.risks.length === 0 ? (
+                  <p className="text-emerald-300">No urgent operational risks detected.</p>
+                ) : (
+                  aiBrief.risks.map((r, i) => (
+                    <div key={i} className="flex items-start justify-between gap-2">
+                      <div>
+                        <span
+                          className={`font-bold ${
+                            r.severity === "high"
+                              ? "text-red-300"
+                              : r.severity === "medium"
+                              ? "text-amber-300"
+                              : "text-sky-300"
+                          }`}
+                        >
+                          [{r.severity.toUpperCase()}] {r.title}:
+                        </span>{" "}
+                        <span className="text-[var(--mute)]">{r.detail}</span>
+                      </div>
+                      {r.targetTab && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate(r.targetTab!)}
+                          className="text-[var(--a)] hover:underline bg-transparent border-0 cursor-pointer shrink-0 text-[11px]"
+                        >
+                          Open →
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {aiBrief.submissionFlags.length > 0 && (
+              <div className="p-3 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-xs space-y-1.5">
+                <div className="text-[10px] font-bold uppercase text-[var(--mute)]">
+                  AI Pending Submission Audit
+                </div>
+                {aiBrief.submissionFlags.map((sf) => (
+                  <div key={sf.eventId} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">{sf.title}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        sf.status === "ready"
+                          ? "bg-emerald-500/15 text-emerald-300"
+                          : "bg-amber-500/15 text-amber-300"
+                      }`}
+                    >
+                      {sf.status === "ready" ? "Ready" : sf.notes[0]}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {aiBrief.recommendedActions.map((act, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => onNavigate(act.tab)}
+                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-[var(--line)] text-xs text-[var(--ink)] cursor-pointer"
+                  title={act.detail}
+                >
+                  {act.label} →
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Pending Event Approvals */}

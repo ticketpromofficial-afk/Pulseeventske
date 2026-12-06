@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireRole } from "@/lib/auth";
+import { getPlatformReadiness } from "@/lib/readiness";
 
 export const dynamic = "force-dynamic";
 
@@ -80,8 +81,13 @@ export async function GET() {
     return acc + tiers.reduce((tAcc, t) => tAcc + (Number(t.sold) || 0), 0);
   }, 0);
 
+  const readiness = await getPlatformReadiness({
+    publishedEventsCountOverride: publishedEvents.length,
+  });
+
   return NextResponse.json({
     success: true,
+    readiness,
     kpis: {
       grossRevenueKes: ticketRevenueKes + promoRevenueKes,
       ticketRevenueKes,

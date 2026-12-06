@@ -37,7 +37,13 @@ function formatCountdown(targetIso: string, nowMs: number): string | null {
   return `${mins}m ${secs}s`;
 }
 
-export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
+export default function EventCheckoutClient({
+  event,
+  salesClosed = false,
+}: {
+  event: PublicEvent;
+  salesClosed?: boolean;
+}) {
   const tiers: PublicTier[] = useMemo(
     () =>
       event.tiers && event.tiers.length > 0
@@ -460,6 +466,26 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
   const waitlistActive = waitlistTierIdx !== null;
   const activeWaitlistTier =
     waitlistTierIdx !== null ? tiers[waitlistTierIdx] || tiers[0] : null;
+
+  if (salesClosed) {
+    return (
+      <section className="card p-6 md:p-8 max-w-lg mx-auto text-center space-y-3">
+        <h2 className="text-xl font-bold" style={{ fontFamily: "Syne" }}>
+          Ticket Sales Closed
+        </h2>
+        <p className="text-sm text-[var(--mute)]">
+          This event has ended. Already bought a ticket? Retrieve your pass anytime in{" "}
+          <Link href="/my-tickets" className="underline text-[var(--ink)] font-semibold">
+            My Tickets
+          </Link>
+          .
+        </p>
+        <Link href="/events" className="btn-primary text-xs">
+          Browse Upcoming Events
+        </Link>
+      </section>
+    );
+  }
 
   return (
     <div className="space-y-10 pb-20 md:pb-0">
@@ -1009,12 +1035,12 @@ export default function EventCheckoutClient({ event }: { event: PublicEvent }) {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                    Email for PDF (Optional)
+                    Email for Ticket Confirmation
                   </label>
                   <input
                     type="email"
                     autoComplete="email"
-                    placeholder="Backup PDF copy"
+                    placeholder="you@example.com (QR + PDF copy)"
                     value={buyerEmail}
                     onChange={(e) => setBuyerEmail(e.target.value)}
                   />

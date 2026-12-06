@@ -16,6 +16,7 @@ import {
   validateSponsorshipPayload,
   type SponsorshipApplicationRecord,
 } from "@/lib/sponsorships";
+import { sendSponsorshipConfirmationEmail } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -246,6 +247,16 @@ export async function POST(req: NextRequest) {
         req,
       });
 
+      sendSponsorshipConfirmationEmail({
+        toEmail: check.data.contact_email,
+        companyName: check.data.contact_name,
+        contactName: check.data.contact_name,
+        packageTier: check.data.category || "Sponsorship",
+        eventTitle: check.data.event_title,
+        amountKes: SPONSORSHIP_FEE_KES,
+        status: "pending",
+      }).catch(() => {});
+
       return NextResponse.json(
         {
           success: true,
@@ -306,6 +317,16 @@ export async function POST(req: NextRequest) {
         }
       }, 3000);
     }
+
+    sendSponsorshipConfirmationEmail({
+      toEmail: check.data.contact_email,
+      companyName: check.data.contact_name,
+      contactName: check.data.contact_name,
+      packageTier: check.data.category || "Sponsorship",
+      eventTitle: check.data.event_title,
+      amountKes: SPONSORSHIP_FEE_KES,
+      status: "pending",
+    }).catch(() => {});
 
     return NextResponse.json(
       {

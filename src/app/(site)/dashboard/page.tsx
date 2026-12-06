@@ -195,16 +195,71 @@ function OrganizerDashboardContent() {
   const [newCat, setNewCat] = useState("Music");
   const [newCounty, setNewCounty] = useState("Nairobi");
   const [newDate, setNewDate] = useState("");
+  const [newEndsAt, setNewEndsAt] = useState("");
   const [newVenue, setNewVenue] = useState("");
-  const [newPrice, setNewPrice] = useState("1500");
-  const [newCapacity, setNewCapacity] = useState("250");
+  const [newTiers, setNewTiers] = useState<
+    Array<{ name: string; price: string; capacity: string }>
+  >([{ name: "Regular", price: "1500", capacity: "250" }]);
   const [newDesc, setNewDesc] = useState("");
   const [newPosterUrl, setNewPosterUrl] = useState("");
   const [newPromoVideoUrl, setNewPromoVideoUrl] = useState("");
   const [newBgVideoUrl, setNewBgVideoUrl] = useState("");
+  const [newGateInstructions, setNewGateInstructions] = useState("");
+  const [newStreamUrl, setNewStreamUrl] = useState("");
+  const [newFeeMode, setNewFeeMode] = useState<"pass_to_buyer" | "absorb">("pass_to_buyer");
   const [uploadingNewPoster, setUploadingNewPoster] = useState(false);
   const [uploadingNewBgVideo, setUploadingNewBgVideo] = useState(false);
   const [newFormat, setNewFormat] = useState<"in_person" | "online" | "hybrid">("in_person");
+  const [aiDrafting, setAiDrafting] = useState(false);
+  const [aiCreateCaption, setAiCreateCaption] = useState("");
+
+  const handleAiFillCreateEvent = async () => {
+    if (!newTitle.trim()) {
+      setCreateErr("Enter an Event Name first so AI can draft copy and tiers.");
+      return;
+    }
+    setCreateErr("");
+    setAiDrafting(true);
+    try {
+      const firstPrice = Number(newTiers[0]?.price || 1500);
+      const res = await fetch("/api/ai/event-copilot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: newTitle.trim(),
+          category: newCat,
+          county: newCounty,
+          venue: newVenue.trim() || undefined,
+          startsAt: newDate || undefined,
+          eventFormat: newFormat,
+          notes: newDesc.trim() || undefined,
+          priceHintKes: Number.isFinite(firstPrice) ? firstPrice : undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.draft) {
+        setCreateErr(json?.error || "AI copilot could not draft event.");
+        return;
+      }
+      const d = json.draft;
+      if (d.description) setNewDesc(d.description);
+      if (d.gateInstructions) setNewGateInstructions(d.gateInstructions);
+      if (Array.isArray(d.suggestedTiers) && d.suggestedTiers.length > 0) {
+        setNewTiers(
+          d.suggestedTiers.map((t: { name: string; price_kes: number; capacity: number }) => ({
+            name: t.name,
+            price: String(t.price_kes),
+            capacity: String(t.capacity),
+          }))
+        );
+      }
+      setAiCreateCaption(d.promoCaption || "");
+    } catch {
+      setCreateErr("Network error calling AI Event Copilot.");
+    } finally {
+      setAiDrafting(false);
+    }
+  };
 
   // Edit event + multi-tier modal state
   const [editingEvent, setEditingEvent] = useState<DashboardEvent | null>(null);
@@ -320,14 +375,21 @@ function OrganizerDashboardContent() {
           title: newTitle,
           cat: newCat,
           county: newCounty,
-          date: newDate,
+          date: newDate ? new Date(newDate).toISOString() : undefined,
+          endsAt: newEndsAt ? new Date(newEndsAt).toISOString() : undefined,
           venue: newVenue,
-          price: Number(newPrice) || 0,
-          capacity: Number(newCapacity) || 100,
+          tiers: newTiers.map((t) => ({
+            name: t.name.trim() || "Regular",
+            price_kes: Math.max(0, Number(t.price) || 0),
+            capacity: Math.max(1, Number(t.capacity) || 100),
+          })),
           desc: newDesc,
           posterUrl: newPosterUrl.trim() || undefined,
           promoVideoUrl: newPromoVideoUrl.trim() || undefined,
           backgroundVideoUrl: newBgVideoUrl.trim() || undefined,
+          gate_instructions: newGateInstructions.trim() || undefined,
+          stream_url: newStreamUrl.trim() || undefined,
+          fee_mode: newFeeMode,
           event_format: newFormat,
         }),
       });
@@ -335,11 +397,17 @@ function OrganizerDashboardContent() {
       if (!res.ok) throw new Error(data.error || "Could not publish event.");
       setShowCreateModal(false);
       setNewTitle("");
+      setNewDate("");
+      setNewEndsAt("");
       setNewVenue("");
+      setNewTiers([{ name: "Regular", price: "1500", capacity: "250" }]);
       setNewDesc("");
       setNewPosterUrl("");
       setNewPromoVideoUrl("");
       setNewBgVideoUrl("");
+      setNewGateInstructions("");
+      setNewStreamUrl("");
+      setNewFeeMode("pass_to_buyer");
       setCreateMsg(
         data.requiresApproval
           ? `"${data.event?.title || newTitle}" submitted for admin review and will go live once approved.`
@@ -1572,7 +1640,17 @@ function OrganizerDashboardContent() {
             </div>
             <form onSubmit={handleCreateEvent} className="space-y-3.5">
               <div>
-                <label className="block text-xs text-[var(--mute)] mb-1">Event Name</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs text-[var(--mute)]">Event Name</label>
+                  <button
+                    type="button"
+                    onClick={handleAiFillCreateEvent}
+                    disabled={aiDrafting}
+                    className="chip !text-[11px] !py-1 !px-2.5 !text-emerald-500 dark:!text-emerald-300"
+                  >
+                    {aiDrafting ? "✨ Drafting…" : "✨ AI Fill Copy & Tiers"}
+                  </button>
+                </div>
                 <input
                   required
                   maxLength={80}
@@ -1580,6 +1658,11 @@ function OrganizerDashboardContent() {
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="Nairobi Sunset Live"
                 />
+                {aiCreateCaption && (
+                  <p className="mt-1.5 text-[11px] text-emerald-600 dark:text-emerald-300">
+                    Promo draft: {aiCreateCaption}
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1601,59 +1684,149 @@ function OrganizerDashboardContent() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs text-[var(--mute)] mb-1">Date</label>
+                  <label className="block text-xs text-[var(--mute)] mb-1">Start Date &amp; Time</label>
                   <input
-                    type="date"
+                    type="datetime-local"
                     required
                     value={newDate}
                     onChange={(e) => setNewDate(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[var(--mute)] mb-1">Venue</label>
+                  <label className="block text-xs text-[var(--mute)] mb-1">End Date &amp; Time (optional)</label>
                   <input
-                    required
-                    maxLength={120}
-                    value={newVenue}
-                    onChange={(e) => setNewVenue(e.target.value)}
-                    placeholder="Carnivore Grounds, Nairobi"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-[var(--mute)] mb-1">Ticket Price (KES)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={newPrice}
-                    onChange={(e) => setNewPrice(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[var(--mute)] mb-1">Total Tickets</label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={newCapacity}
-                    onChange={(e) => setNewCapacity(e.target.value)}
+                    type="datetime-local"
+                    value={newEndsAt}
+                    onChange={(e) => setNewEndsAt(e.target.value)}
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs text-[var(--mute)] mb-1">Event Format</label>
-                <select
-                  value={newFormat}
-                  onChange={(e) =>
-                    setNewFormat(e.target.value as "in_person" | "online" | "hybrid")
-                  }
-                >
-                  <option value="in_person">In-Person Venue</option>
-                  <option value="online">Online Livestream</option>
-                  <option value="hybrid">Hybrid (Venue + Online)</option>
-                </select>
+                <label className="block text-xs text-[var(--mute)] mb-1">Venue</label>
+                <input
+                  required
+                  maxLength={120}
+                  value={newVenue}
+                  onChange={(e) => setNewVenue(e.target.value)}
+                  placeholder="Carnivore Grounds, Nairobi"
+                />
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs text-[var(--mute)]">Ticket Tiers</label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNewTiers([
+                        ...newTiers,
+                        { name: "VIP", price: "3500", capacity: "100" },
+                      ])
+                    }
+                    className="chip !text-[11px] !py-1 !px-3"
+                  >
+                    + Add Tier
+                  </button>
+                </div>
+                {newTiers.map((t, idx) => (
+                  <div key={idx} className="grid grid-cols-3 gap-2 items-center">
+                    <input
+                      required
+                      placeholder="Tier Name"
+                      value={t.name}
+                      onChange={(e) => {
+                        const next = [...newTiers];
+                        next[idx] = { ...t, name: e.target.value };
+                        setNewTiers(next);
+                      }}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      required
+                      placeholder="Price KES"
+                      value={t.price}
+                      onChange={(e) => {
+                        const next = [...newTiers];
+                        next[idx] = { ...t, price: e.target.value };
+                        setNewTiers(next);
+                      }}
+                    />
+                    <div className="flex gap-1.5">
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        placeholder="Qty"
+                        value={t.capacity}
+                        onChange={(e) => {
+                          const next = [...newTiers];
+                          next[idx] = { ...t, capacity: e.target.value };
+                          setNewTiers(next);
+                        }}
+                      />
+                      {newTiers.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setNewTiers(newTiers.filter((_, i) => i !== idx))}
+                          className="p-2 rounded-lg border border-red-500/40 text-red-500"
+                          aria-label="Remove tier"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-[var(--mute)] mb-1">Event Format</label>
+                  <select
+                    value={newFormat}
+                    onChange={(e) =>
+                      setNewFormat(e.target.value as "in_person" | "online" | "hybrid")
+                    }
+                  >
+                    <option value="in_person">In-Person Venue</option>
+                    <option value="online">Online Livestream</option>
+                    <option value="hybrid">Hybrid (Venue + Online)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--mute)] mb-1">Platform Fee Mode</label>
+                  <select
+                    value={newFeeMode}
+                    onChange={(e) =>
+                      setNewFeeMode(e.target.value as "pass_to_buyer" | "absorb")
+                    }
+                  >
+                    <option value="pass_to_buyer">Buyer Pays Fee</option>
+                    <option value="absorb">Absorb Fee (0% Buyer Fee)</option>
+                  </select>
+                </div>
+              </div>
+              {newFormat !== "in_person" && (
+                <div>
+                  <label className="block text-xs text-[var(--mute)] mb-1">
+                    Private Stream URL (sent to paid buyers)
+                  </label>
+                  <input
+                    type="url"
+                    value={newStreamUrl}
+                    onChange={(e) => setNewStreamUrl(e.target.value)}
+                    placeholder="https://..."
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block text-xs text-[var(--mute)] mb-1">
+                  Gate Instructions (optional)
+                </label>
+                <input
+                  value={newGateInstructions}
+                  onChange={(e) => setNewGateInstructions(e.target.value)}
+                  placeholder="Gates open 4:00 PM · Present QR at main entrance"
+                />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                 <div>

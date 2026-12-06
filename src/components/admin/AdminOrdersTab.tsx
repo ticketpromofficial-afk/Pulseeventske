@@ -10,6 +10,7 @@ export interface AdminOrder {
   quantity: number;
   phone: string;
   buyer_name?: string | null;
+  buyer_email?: string | null;
   status: string;
   checkout_request_id?: string | null;
   mpesa_receipt?: string | null;
@@ -31,6 +32,32 @@ export default function AdminOrdersTab({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [inspectOrder, setInspectOrder] = useState<AdminOrder | null>(null);
+  const [resendingOrderId, setResendingOrderId] = useState<string | null>(null);
+
+  const handleResendEmail = async (o: AdminOrder) => {
+    const emailPrompt = prompt(
+      "Confirm recipient email address for ticket confirmation:",
+      o.buyer_email || ""
+    );
+    if (emailPrompt === null) return;
+    setResendingOrderId(o.id);
+    try {
+      const res = await fetch(`/api/orders/${o.id}/resend-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: emailPrompt.trim() || undefined }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        notify(`Ticket confirmation email sent to ${data.recipient}.`);
+        await onRefresh();
+      } else {
+        notify(data.error || "Failed to send confirmation email.");
+      }
+    } finally {
+      setResendingOrderId(null);
+    }
+  };
 
   const filtered = orders.filter((o) => {
     const matchStatus = statusFilter === "all" || o.status === statusFilter;
@@ -208,13 +235,23 @@ export default function AdminOrdersTab({
                       </>
                     )}
                     {o.status === "paid" && (
-                      <button
-                        type="button"
-                        onClick={() => handleAction(o.id, "refund")}
-                        className="px-2 py-1 rounded bg-red-500/20 text-red-300 border border-red-500/30 text-[10px] cursor-pointer"
-                      >
-                        Refund &amp; Void
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleResendEmail(o)}
+                          disabled={resendingOrderId === o.id}
+                          className="px-2 py-1 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10px] cursor-pointer"
+                        >
+                          {resendingOrderId === o.id ? "Emailing…" : "Resend Email"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAction(o.id, "refund")}
+                          className="px-2 py-1 rounded bg-red-500/20 text-red-300 border border-red-500/30 text-[10px] cursor-pointer"
+                        >
+                          Refund &amp; Void
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"

@@ -3,7 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { formatDarajaFailureMessage, orderStore } from "@/lib/mpesa";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { generateTicketId, hashTicket } from "@/lib/tickets";
-import { sendTicketSMS } from "@/lib/notifications";
+import {
+  sendSponsorshipConfirmationEmail,
+  sendTicketSMS,
+} from "@/lib/notifications";
 import { logAudit } from "@/lib/auth";
 import { getTrustedProxyIp } from "@/lib/rate-limit";
 import { issueTicketsForPaidOrder } from "@/lib/order-settlement";
@@ -125,6 +128,24 @@ export async function POST(req: NextRequest) {
               paidAmountKes: Math.round(amount),
             });
             firstTicketCode = issued[0]?.code || "";
+          } else if (confirmRes.order_type === "sponsorship") {
+            const { data: spApp } = await supabaseAdmin
+              .from("sponsorship_applications")
+              .select("contact_email, contact_name, category, event_title, fee_kes")
+              .eq("checkout_request_id", checkoutRequestId)
+              .maybeSingle();
+            if (spApp?.contact_email) {
+              sendSponsorshipConfirmationEmail({
+                toEmail: spApp.contact_email,
+                companyName: spApp.contact_name || "Partner",
+                contactName: spApp.contact_name || "Partner",
+                packageTier: spApp.category || "Sponsorship",
+                eventTitle: spApp.event_title,
+                amountKes: Number(spApp.fee_kes || amount),
+                status: "paid",
+                receiptNumber,
+              }).catch(() => {});
+            }
           }
 
           await logAudit({

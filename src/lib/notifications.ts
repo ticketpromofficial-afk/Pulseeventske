@@ -1,7 +1,12 @@
 import { Resend } from "resend";
 import nodemailer from "nodemailer";
+import QRCode from "qrcode";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { buildTicketPassPath } from "@/lib/tickets";
+import {
+  buildTicketPassPath,
+  encodeQrPayload,
+  hashTicket,
+} from "@/lib/tickets";
 
 const AT_API_KEY =
   process.env.AFRICASTALKING_API_KEY || process.env.AT_API_KEY || "";
@@ -60,13 +65,17 @@ function escapeHtml(text: string): string {
   });
 }
 
-export function buildOrderEmailHtml(payload: OrderEmailPayload): string {
+export function buildOrderEmailHtml(
+  payload: OrderEmailPayload,
+  options?: { inlineQrCount?: number }
+): string {
   const safeTitle = escapeHtml(payload.eventTitle);
   const safeVenue = escapeHtml(payload.venue);
   const safeDate = escapeHtml(payload.dateLabel);
   const safeReceipt = escapeHtml(payload.receiptNumber);
   const safeBuyer = escapeHtml(payload.buyerName || "Guest");
   const safeOrderUrl = escapeHtml(payload.orderUrl);
+  const inlineCount = Math.max(0, options?.inlineQrCount || 0);
 
   const ticketRowsHtml = payload.tickets
     .map(
@@ -81,6 +90,26 @@ export function buildOrderEmailHtml(payload: OrderEmailPayload): string {
     )
     .join("");
 
+  const inlineQrHtml =
+    inlineCount > 0
+      ? `<div style="margin:18px 0;padding:16px;border-radius:14px;background:#f7f8f7;border:1px solid #e4e7e5">
+           <p style="font-size:12px;font-weight:700;color:#0b0d0c;margin:0 0 10px">Gate Check-In QR ${inlineCount > 1 ? "Passes" : "Pass"}</p>
+           <div style="display:flex;flex-wrap:wrap;gap:12px">
+             ${payload.tickets
+               .slice(0, inlineCount)
+               .map(
+                 (t, idx) => `
+               <div style="display:inline-block;margin:4px 8px 4px 0;padding:10px;background:#ffffff;border:1px solid #e4e7e5;border-radius:12px;text-align:center">
+                 <img src="cid:qr-pass-${idx}" alt="QR ${escapeHtml(t.code)}" width="132" height="132" style="display:block;margin:0 auto 6px" />
+                 <div style="font-family:monospace;font-size:11px;font-weight:700;color:#0b0d0c">${escapeHtml(t.code)}</div>
+                 <div style="font-size:11px;color:#525856">${escapeHtml(t.tierName)}</div>
+               </div>`
+               )
+               .join("")}
+           </div>
+         </div>`
+      : "";
+
   const streamBlock = payload.streamUrl
     ? `<div style="margin:16px 0;padding:14px;border-radius:12px;background:#f0fdf4;border:1px solid #16a34a">
          <strong style="color:#006b3f">Online Event Link:</strong>
@@ -94,9 +123,10 @@ export function buildOrderEmailHtml(payload: OrderEmailPayload): string {
       <div style="padding:24px">
         <p style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#006b3f;margin:0 0 8px">TicketProm • Confirmed Pass</p>
         <h1 style="font-size:22px;margin:0 0 8px">${safeTitle}</h1>
-        <p style="font-size:14px;color:#525856;margin:0 0 18px">Hi ${safeBuyer}, your booking is confirmed for <strong>${safeDate}</strong> at <strong>${safeVenue}</strong>.</p>
+        <p style="font-size:14px;color:#525856;margin:0 0 18px">Hi ${safeBuyer}, your booking is confirmed for <strong>${safeDate}</strong> at <strong>${safeVenue}</strong>. Total paid: <strong>KES ${Number(payload.amountKes || 0).toLocaleString()}</strong>.</p>
         <p style="font-size:13px;color:#525856;margin:0 0 16px">Receipt: <strong style="font-family:monospace;color:#0b0d0c">${safeReceipt}</strong> • Order ID: <span style="font-family:monospace">${escapeHtml(payload.orderId)}</span></p>
         ${streamBlock}
+        ${inlineQrHtml}
         <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:13px">
           <thead>
             <tr style="background:#f7f8f7;text-align:left">
@@ -228,16 +258,69 @@ export async function sendWaitlistAlertSMS(params: {
   return dispatchRawSMS(params.phone, message);
 }
 
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+  contentId?: string;
+}
+
+export interface TransactionalEmailOptions {
+  to: string;
+  subject: string;
+  html: string;
+  replyTo?: string;
+  attachments?: EmailAttachment[];
+}
+
+function wrapBrandedEmailShell(params: {
+  eyebrow?: string;
+  title: string;
+  bodyHtml: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  footerNote?: string;
+}): string {
+  const ctaHtml =
+    params.ctaLabel && params.ctaUrl
+      ? `<div style="margin-top:22px;text-align:center">
+           <a href="${escapeHtml(params.ctaUrl)}" style="display:inline-block;padding:12px 22px;background:#006b3f;color:#ffffff;text-decoration:none;border-radius:999px;font-weight:700;font-size:14px">${escapeHtml(params.ctaLabel)}</a>
+         </div>`
+      : "";
+
+  return `
+    <div style="font-family:'DM Sans',Arial,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e4e7e5;border-radius:16px;overflow:hidden;color:#0b0d0c">
+      <div style="height:4px;background:linear-gradient(90deg,#0b0d0c 0% 25%,#c8102e 25% 60%,#006b3f 60% 100%)"></div>
+      <div style="padding:24px">
+        ${
+          params.eyebrow
+            ? `<p style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#006b3f;margin:0 0 8px">${escapeHtml(params.eyebrow)}</p>`
+            : ""
+        }
+        <h1 style="font-size:21px;margin:0 0 10px">${escapeHtml(params.title)}</h1>
+        <div style="font-size:14px;line-height:1.55;color:#3b413f">${params.bodyHtml}</div>
+        ${ctaHtml}
+        <p style="margin-top:24px;padding-top:14px;border-top:1px solid #e4e7e5;font-size:12px;color:#68706d">
+          ${escapeHtml(
+            params.footerNote ||
+              "Sent by TicketProm Kenya • Need help? Reply directly to this email."
+          )}
+        </p>
+      </div>
+    </div>
+  `;
+}
+
 /**
- * Sends a confirmation email via Resend (preferred) or Nodemailer SMTP fallback.
+ * Shared transactional email dispatcher using Resend (preferred), Nodemailer SMTP fallback,
+ * or simulation when neither is configured.
  */
-export async function sendOrderConfirmationEmail(
-  payload: OrderEmailPayload
+export async function sendTransactionalEmail(
+  options: TransactionalEmailOptions
 ): Promise<NotificationResult> {
-  const subject = `Your Tickets for ${payload.eventTitle} (${payload.receiptNumber})`;
-  const html = buildOrderEmailHtml(payload);
   const fromEmail =
-    process.env.EMAIL_FROM || "TicketProm <tickets@ticketprom.co.ke>";
+    process.env.EMAIL_FROM?.trim() || "TicketProm <tickets@ticketprom.co.ke>";
+  const replyTo = options.replyTo || process.env.ADMIN_EMAIL?.trim() || undefined;
 
   const resendKey = process.env.RESEND_API_KEY?.trim();
   if (resendKey) {
@@ -245,22 +328,33 @@ export async function sendOrderConfirmationEmail(
       const resend = new Resend(resendKey);
       const { data, error } = await resend.emails.send({
         from: fromEmail,
-        to: payload.toEmail,
-        subject,
-        html,
+        to: options.to,
+        subject: options.subject,
+        html: options.html,
+        ...(replyTo ? { replyTo } : {}),
+        ...(options.attachments?.length
+          ? {
+              attachments: options.attachments.map((att) => ({
+                filename: att.filename,
+                content: att.content,
+                contentType: att.contentType,
+                contentId: att.contentId,
+              })),
+            }
+          : {}),
       });
       if (error) {
         return {
           success: false,
           channel: "email",
-          recipient: payload.toEmail,
+          recipient: options.to,
           error: error.message,
         };
       }
       return {
         success: true,
         channel: "email",
-        recipient: payload.toEmail,
+        recipient: options.to,
         messageId: data?.id,
         simulated: false,
       };
@@ -268,7 +362,7 @@ export async function sendOrderConfirmationEmail(
       return {
         success: false,
         channel: "email",
-        recipient: payload.toEmail,
+        recipient: options.to,
         error: err instanceof Error ? err.message : "Resend error",
       };
     }
@@ -288,14 +382,25 @@ export async function sendOrderConfirmationEmail(
       });
       const info = await transporter.sendMail({
         from: fromEmail,
-        to: payload.toEmail,
-        subject,
-        html,
+        to: options.to,
+        subject: options.subject,
+        html: options.html,
+        ...(replyTo ? { replyTo } : {}),
+        ...(options.attachments?.length
+          ? {
+              attachments: options.attachments.map((att) => ({
+                filename: att.filename,
+                content: att.content,
+                contentType: att.contentType,
+                cid: att.contentId,
+              })),
+            }
+          : {}),
       });
       return {
         success: true,
         channel: "email",
-        recipient: payload.toEmail,
+        recipient: options.to,
         messageId: info.messageId,
         simulated: false,
       };
@@ -303,20 +408,203 @@ export async function sendOrderConfirmationEmail(
       return {
         success: false,
         channel: "email",
-        recipient: payload.toEmail,
+        recipient: options.to,
         error: err instanceof Error ? err.message : "SMTP dispatch error",
       };
     }
   }
 
-  console.log(`[EMAIL SIMULATION to ${payload.toEmail}] Subject: ${subject}`);
+  console.log(`[EMAIL SIMULATION to ${options.to}] Subject: ${options.subject}`);
   return {
     success: true,
     channel: "email",
-    recipient: payload.toEmail,
+    recipient: options.to,
     messageId: `SIM-EMAIL-${Date.now()}`,
     simulated: true,
   };
+}
+
+/**
+ * Sends a confirmation email via Resend (preferred) or Nodemailer SMTP fallback,
+ * embedding inline gate-ready QR PNG passes for up to 3 tickets.
+ */
+export async function sendOrderConfirmationEmail(
+  payload: OrderEmailPayload
+): Promise<NotificationResult> {
+  const subject = `Your Tickets for ${payload.eventTitle} (${payload.receiptNumber})`;
+  const attachments: EmailAttachment[] = [];
+
+  const qrTargets = payload.tickets.slice(0, 3);
+  for (let i = 0; i < qrTargets.length; i += 1) {
+    const t = qrTargets[i];
+    try {
+      const qrString = encodeQrPayload(t.code, hashTicket(t.code));
+      const pngBuffer = await QRCode.toBuffer(qrString, {
+        width: 280,
+        margin: 1,
+        color: { dark: "#0B0D0C", light: "#FFFFFF" },
+      });
+      attachments.push({
+        filename: `${t.code}.png`,
+        content: pngBuffer,
+        contentType: "image/png",
+        contentId: `qr-pass-${i}`,
+      });
+    } catch {
+      // Non-blocking: fall back to pass links if QR encoding fails
+    }
+  }
+
+  const html = buildOrderEmailHtml(payload, {
+    inlineQrCount: attachments.length,
+  });
+
+  return sendTransactionalEmail({
+    to: payload.toEmail,
+    subject,
+    html,
+    attachments,
+  });
+}
+
+/**
+ * Sends a confirmation/welcome email when an organizer creates an account.
+ */
+export async function sendOrganizerWelcomeEmail(params: {
+  toEmail: string;
+  name: string;
+  organizationName: string;
+  dashboardUrl: string;
+  loginUrl: string;
+}): Promise<NotificationResult> {
+  const html = wrapBrandedEmailShell({
+    eyebrow: "TicketProm Organizers • Email Confirmed",
+    title: `Welcome aboard, ${params.name}`,
+    bodyHtml: `
+      <p>Your organizer workspace for <strong>${escapeHtml(params.organizationName)}</strong> is active and your email (<strong>${escapeHtml(params.toEmail)}</strong>) is linked for submission updates, ticket alerts, and payout notices.</p>
+      <p style="margin-top:12px">You can submit new events, manage promo codes, monitor M-Pesa conversion, and assign gate scanners from your Organizer Hub.</p>
+    `,
+    ctaLabel: "Open Organizer Hub",
+    ctaUrl: params.dashboardUrl,
+    footerNote: `Sign in anytime at ${params.loginUrl}`,
+  });
+
+  return sendTransactionalEmail({
+    to: params.toEmail,
+    subject: `Organizer Account Ready — ${params.organizationName}`,
+    html,
+  });
+}
+
+/**
+ * Notifies an organizer when their submitted event is approved or declined.
+ */
+export async function sendEventStatusEmail(params: {
+  toEmail: string;
+  organizerName?: string | null;
+  eventTitle: string;
+  status: "published" | "cancelled";
+  reason?: string | null;
+  eventUrl: string;
+  dashboardUrl: string;
+}): Promise<NotificationResult> {
+  const isApproved = params.status === "published";
+  const greeting = escapeHtml(params.organizerName || "Organizer");
+  const safeTitle = escapeHtml(params.eventTitle);
+  const safeReason = params.reason ? escapeHtml(params.reason) : "";
+
+  const html = wrapBrandedEmailShell({
+    eyebrow: isApproved ? "Event Approved • Live Now" : "Submission Update",
+    title: isApproved
+      ? `${params.eventTitle} is now live`
+      : `Update on ${params.eventTitle}`,
+    bodyHtml: isApproved
+      ? `<p>Hi ${greeting},</p><p style="margin-top:10px">Great news — <strong>${safeTitle}</strong> has passed review and is now published for ticket sales on TicketProm.</p>`
+      : `<p>Hi ${greeting},</p><p style="margin-top:10px">Your submission for <strong>${safeTitle}</strong> was not approved for publishing.${safeReason ? ` Review note: <strong>${safeReason}</strong>.` : ""}</p>`,
+    ctaLabel: isApproved ? "View Live Event Page" : "Edit & Resubmit in Hub",
+    ctaUrl: isApproved ? params.eventUrl : params.dashboardUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: params.toEmail,
+    subject: isApproved
+      ? `Approved & Live: ${params.eventTitle}`
+      : `Event Review Update: ${params.eventTitle}`,
+    html,
+  });
+}
+
+/**
+ * Sends a recovery reminder email when an M-Pesa checkout hold expires with a buyer email.
+ */
+export async function sendAbandonedRecoveryEmail(params: {
+  toEmail: string;
+  buyerName?: string | null;
+  eventTitle: string;
+  amountKes: number;
+  checkoutUrl: string;
+}): Promise<NotificationResult> {
+  const safeName = escapeHtml(params.buyerName || "there");
+  const safeTitle = escapeHtml(params.eventTitle);
+  const html = wrapBrandedEmailShell({
+    eyebrow: "Ticket Hold Expired",
+    title: `Complete your booking for ${params.eventTitle}`,
+    bodyHtml: `
+      <p>Hi ${safeName},</p>
+      <p style="margin-top:10px">Your 5-minute reservation for <strong>${safeTitle}</strong> (<strong>KES ${Number(params.amountKes || 0).toLocaleString()}</strong>) expired before M-Pesa authorization finished.</p>
+      <p style="margin-top:10px">If passes are still available, you can restart checkout in seconds.</p>
+    `,
+    ctaLabel: "Return to Event Checkout",
+    ctaUrl: params.checkoutUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: params.toEmail,
+    subject: `Still interested in ${params.eventTitle}? Complete your booking`,
+    html,
+  });
+}
+
+/**
+ * Confirms brand sponsorship submission or settled M-Pesa payment via email.
+ */
+export async function sendSponsorshipConfirmationEmail(params: {
+  toEmail: string;
+  companyName: string;
+  contactName: string;
+  packageTier: string;
+  eventTitle?: string | null;
+  amountKes: number;
+  status: "pending" | "paid";
+  receiptNumber?: string | null;
+}): Promise<NotificationResult> {
+  const isPaid = params.status === "paid";
+  const eventNote = params.eventTitle
+    ? ` for <strong>${escapeHtml(params.eventTitle)}</strong>`
+    : "";
+  const html = wrapBrandedEmailShell({
+    eyebrow: isPaid ? "Sponsorship Confirmed" : "Sponsorship Application Received",
+    title: isPaid
+      ? `Sponsorship Confirmed — ${params.companyName}`
+      : `Sponsorship Request Received — ${params.companyName}`,
+    bodyHtml: `
+      <p>Hi ${escapeHtml(params.contactName)},</p>
+      <p style="margin-top:10px">We have ${isPaid ? "confirmed M-Pesa settlement for" : "logged"} your <strong>${escapeHtml(params.packageTier.toUpperCase())}</strong> sponsorship package${eventNote} (${`KES ${Number(params.amountKes || 0).toLocaleString()}`}).</p>
+      ${
+        params.receiptNumber
+          ? `<p style="margin-top:10px">M-Pesa Receipt: <strong style="font-family:monospace">${escapeHtml(params.receiptNumber)}</strong></p>`
+          : "<p style=\"margin-top:10px\">Once M-Pesa confirms, our partnerships desk will finalize your activation assets and invoice receipt.</p>"
+      }
+    `,
+  });
+
+  return sendTransactionalEmail({
+    to: params.toEmail,
+    subject: isPaid
+      ? `Sponsorship Receipt (${params.receiptNumber || "Confirmed"}) — ${params.companyName}`
+      : `Sponsorship Application Received — ${params.companyName}`,
+    html,
+  });
 }
 
 /**

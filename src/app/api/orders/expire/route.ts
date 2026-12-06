@@ -3,7 +3,11 @@ import { orderStore, querySTKPush } from "@/lib/mpesa";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireRole, logAudit } from "@/lib/auth";
 import { issueTicketsForPaidOrder } from "@/lib/order-settlement";
-import { retryFailedNotifications, sendTicketSMS } from "@/lib/notifications";
+import {
+  retryFailedNotifications,
+  sendAbandonedRecoveryEmail,
+  sendTicketSMS,
+} from "@/lib/notifications";
 import { dispatchWaitlistAlerts } from "@/lib/waitlist";
 import { getSiteCms } from "@/lib/cms";
 
@@ -121,7 +125,7 @@ export async function POST(req: NextRequest) {
         ).replace(/\/$/, "");
         const { data: expiredOrders } = await supabaseAdmin
           .from("orders")
-          .select("id, event_id, phone, buyer_email, events(slug, title)")
+          .select("id, event_id, phone, buyer_email, buyer_name, amount_kes, events(slug, title)")
           .eq("status", "expired")
           .eq("order_type", "ticket")
           .is("recovery_sent_at", null)
@@ -156,6 +160,15 @@ export async function POST(req: NextRequest) {
               receiptNumber: "UNPAID",
               passUrl: resumeUrl,
             }).catch(() => {});
+            if (ord.buyer_email) {
+              await sendAbandonedRecoveryEmail({
+                toEmail: ord.buyer_email,
+                buyerName: ord.buyer_name,
+                eventTitle: evObj?.title || "Your Event",
+                amountKes: Number(ord.amount_kes || 0),
+                checkoutUrl: resumeUrl,
+              }).catch(() => {});
+            }
             recoverySent += 1;
           }
         }

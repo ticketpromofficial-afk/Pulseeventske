@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireRole, logAudit } from "@/lib/auth";
-import { EVENT_CATEGORIES } from "@/lib/events-data";
+import { buildEventSlug, EVENT_CATEGORIES } from "@/lib/events-data";
 import { sanitizeUrl } from "@/lib/sanitize";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +49,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const {
       title,
+      slug: rawSlug,
       category,
       description,
       venue,
@@ -60,7 +61,9 @@ export async function POST(req: NextRequest) {
       status = "published",
       promo_level = 0,
       featured_override = false,
+      organizer_verified = false,
       event_format = "in_person",
+      fee_mode = "pass_to_buyer",
       stream_url,
       promo_video_url,
       background_video_url,
@@ -79,56 +82,84 @@ export async function POST(req: NextRequest) {
     }
 
     const cleanTitle = String(title).trim().slice(0, 80);
-    const slug =
-      cleanTitle
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)+/g, "") +
-      "-" +
-      Date.now().toString(36);
+    const slug = rawSlug
+      ? buildEventSlug(String(rawSlug), cleanTitle, false)
+      : buildEventSlug(null, cleanTitle, true);
+
+    if (rawSlug) {
+      const { data: dupSlug } = await supabaseAdmin
+        .from("events")
+        .select("id")
+        .eq("slug", slug)
+        .maybeSingle();
+      if (dupSlug) {
+        return NextResponse.json(
+          { error: `The URL slug "${slug}" is already used by another event.` },
+          { status: 409 }
+        );
+      }
+    }
 
     const isAdmin = guard.auth.profile.role === "admin";
     const allowedStatus = isAdmin ? status : status === "draft" ? "draft" : "pending_review";
 
-    const { data: ev, error: evErr } = await supabaseAdmin
+    const baseInsertPayload: Record<string, unknown> = {
+      organizer_id: guard.auth.user.id,
+      slug,
+      title: cleanTitle,
+      category,
+      description: description || "",
+      venue,
+      county: county || "Nairobi",
+      starts_at,
+      ends_at: ends_at || null,
+      poster_url: sanitizeUrl(poster_url),
+      theme_hue:
+        typeof theme_hue === "number"
+          ? theme_hue
+          : EVENT_CATEGORIES[category] ?? 0,
+      status: allowedStatus,
+      promo_level: isAdmin ? Number(promo_level) || 0 : 0,
+      featured_override: isAdmin ? Boolean(featured_override) : false,
+      event_format: ["in_person", "online", "hybrid"].includes(event_format)
+        ? event_format
+        : "in_person",
+      stream_url: sanitizeUrl(stream_url),
+      event_config: {
+        ...(event_config && typeof event_config === "object" ? event_config : {}),
+        ...(sanitizeUrl(promo_video_url)
+          ? { promoVideoUrl: sanitizeUrl(promo_video_url) }
+          : {}),
+        ...(sanitizeUrl(background_video_url)
+          ? { backgroundVideoUrl: sanitizeUrl(background_video_url) }
+          : {}),
+      },
+      highlights: Array.isArray(highlights) ? highlights : [],
+      faqs: Array.isArray(faqs) ? faqs : [],
+      gate_instructions: gate_instructions || null,
+    };
+
+    const extendedInsertPayload: Record<string, unknown> = {
+      ...baseInsertPayload,
+      fee_mode: fee_mode === "absorb" ? "absorb" : "pass_to_buyer",
+      ...(isAdmin ? { organizer_verified: Boolean(organizer_verified) } : {}),
+    };
+
+    let { data: ev, error: evErr } = await supabaseAdmin
       .from("events")
-      .insert({
-        organizer_id: guard.auth.user.id,
-        slug,
-        title: cleanTitle,
-        category,
-        description: description || "",
-        venue,
-        county: county || "Nairobi",
-        starts_at,
-        ends_at: ends_at || null,
-        poster_url: sanitizeUrl(poster_url),
-        theme_hue:
-          typeof theme_hue === "number"
-            ? theme_hue
-            : EVENT_CATEGORIES[category] ?? 0,
-        status: allowedStatus,
-        promo_level: isAdmin ? Number(promo_level) || 0 : 0,
-        featured_override: isAdmin ? Boolean(featured_override) : false,
-        event_format: ["in_person", "online", "hybrid"].includes(event_format)
-          ? event_format
-          : "in_person",
-        stream_url: sanitizeUrl(stream_url),
-        event_config: {
-          ...(event_config && typeof event_config === "object" ? event_config : {}),
-          ...(sanitizeUrl(promo_video_url)
-            ? { promoVideoUrl: sanitizeUrl(promo_video_url) }
-            : {}),
-          ...(sanitizeUrl(background_video_url)
-            ? { backgroundVideoUrl: sanitizeUrl(background_video_url) }
-            : {}),
-        },
-        highlights: Array.isArray(highlights) ? highlights : [],
-        faqs: Array.isArray(faqs) ? faqs : [],
-        gate_instructions: gate_instructions || null,
-      })
+      .insert(extendedInsertPayload)
       .select()
       .single();
+
+    if (evErr && /column|does not exist/i.test(evErr.message || "")) {
+      const retry = await supabaseAdmin
+        .from("events")
+        .insert(baseInsertPayload)
+        .select()
+        .single();
+      ev = retry.data;
+      evErr = retry.error;
+    }
 
     if (evErr || !ev) {
       return NextResponse.json(
@@ -143,6 +174,8 @@ export async function POST(req: NextRequest) {
             (t: {
               name: string;
               price_kes: number;
+              compare_at_price_kes?: number | null;
+              badge_text?: string | null;
               capacity: number;
               perks?: string[];
               sales_start?: string | null;
@@ -159,6 +192,14 @@ export async function POST(req: NextRequest) {
               event_id: ev.id,
               name: String(t.name || "General Admission").slice(0, 60),
               price_kes: Math.max(0, Math.round(Number(t.price_kes) || 0)),
+              ...(t.compare_at_price_kes !== undefined &&
+              t.compare_at_price_kes !== null &&
+              Number(t.compare_at_price_kes) > 0
+                ? { compare_at_price_kes: Math.round(Number(t.compare_at_price_kes)) }
+                : {}),
+              ...(t.badge_text
+                ? { badge_text: String(t.badge_text).trim().slice(0, 32) }
+                : {}),
               capacity: Math.max(1, Math.round(Number(t.capacity) || 100)),
               sold: 0,
               reserved: 0,
@@ -192,10 +233,32 @@ export async function POST(req: NextRequest) {
             },
           ];
 
-    const { data: createdTiers } = await supabaseAdmin
+    let { data: createdTiers, error: tierErr } = await supabaseAdmin
       .from("ticket_tiers")
       .insert(tierRows)
       .select();
+
+    if (tierErr && /column|does not exist/i.test(tierErr.message || "")) {
+      const legacyTierRows = tierRows.map((row) => {
+        const copy = { ...row } as Record<string, unknown>;
+        delete copy.compare_at_price_kes;
+        delete copy.badge_text;
+        return copy;
+      });
+      const retry = await supabaseAdmin
+        .from("ticket_tiers")
+        .insert(legacyTierRows)
+        .select();
+      createdTiers = retry.data;
+      tierErr = retry.error;
+    }
+
+    if (tierErr) {
+      return NextResponse.json(
+        { error: `Event created, but tier setup failed: ${tierErr.message}` },
+        { status: 500 }
+      );
+    }
 
     await logAudit({
       actorId: guard.auth.user.id,

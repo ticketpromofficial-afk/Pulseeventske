@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireRole, logAudit } from "@/lib/auth";
+import { ensureEventPostersBucket, EVENT_MEDIA_BUCKET } from "@/lib/storage";
 
 export async function POST(req: NextRequest) {
   const guard = await requireRole(["admin", "organizer"]);
@@ -33,12 +34,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const bucketReady = await ensureEventPostersBucket();
+    if (!bucketReady.ok) {
+      return NextResponse.json(
+        { error: bucketReady.error || "Storage bucket unavailable." },
+        { status: 500 }
+      );
+    }
+
     const ext = file.name.split(".").pop() || "jpg";
     const filePath = `posters/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
     const bytes = new Uint8Array(await file.arrayBuffer());
 
     const { error: uploadErr } = await supabaseAdmin.storage
-      .from("event-posters")
+      .from(EVENT_MEDIA_BUCKET)
       .upload(filePath, bytes, {
         contentType: file.type,
         upsert: false,
@@ -49,7 +58,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { data: urlData } = supabaseAdmin.storage
-      .from("event-posters")
+      .from(EVENT_MEDIA_BUCKET)
       .getPublicUrl(filePath);
 
     await logAudit({

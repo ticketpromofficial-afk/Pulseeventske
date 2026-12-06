@@ -7,7 +7,7 @@ import BackButton from "@/components/ui/BackButton";
 import EventCheckoutClient from "@/components/events/EventCheckoutClient";
 import CinematicEventBackdrop from "@/components/events/CinematicEventBackdrop";
 import PromoVideoModalButton from "@/components/events/PromoVideoModalButton";
-import { getPublishedEventByIdOrSlug } from "@/lib/events-data";
+import { getPublishedEventByIdOrSlug, isEventEnded } from "@/lib/events-data";
 import { parsePromoVideoUrl } from "@/lib/promo-video";
 import { getSiteCms } from "@/lib/cms";
 import { formatKES } from "@/lib/format";
@@ -83,6 +83,7 @@ export default async function EventDetailPage({ params }: Props) {
   const faqs =
     event.faqs && event.faqs.length > 0 ? event.faqs : cms.faqs;
   const promoVideo = parsePromoVideoUrl(event.promoVideoUrl);
+  const ended = isEventEnded(event);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -107,7 +108,9 @@ export default async function EventDetailPage({ params }: Props) {
       url: `${baseUrl}/events/${event.slug || event.id}`,
       price: minPrice,
       priceCurrency: "KES",
-      availability: "https://schema.org/InStock",
+      availability: ended
+        ? "https://schema.org/SoldOut"
+        : "https://schema.org/InStock",
     },
     organizer: {
       "@type": "Organization",
@@ -254,7 +257,7 @@ export default async function EventDetailPage({ params }: Props) {
             </div>
           </div>
 
-          <EventCheckoutClient event={event} />
+          <EventCheckoutClient event={event} salesClosed={ended} />
 
           {/* FAQs */}
           <section className="card p-6 sm:p-8 mt-10 mb-10">

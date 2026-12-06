@@ -10,6 +10,8 @@ export interface AdminTier {
   id?: string;
   name: string;
   price_kes: number;
+  compare_at_price_kes?: number | null;
+  badge_text?: string | null;
   capacity: number;
   sold?: number;
   reserved?: number;
@@ -39,18 +41,23 @@ export interface AdminEvent {
   status: "draft" | "pending_review" | "published" | "cancelled";
   promo_level: number;
   featured_override?: boolean;
+  organizer_verified?: boolean;
   event_format?: "in_person" | "online" | "hybrid";
+  fee_mode?: "pass_to_buyer" | "absorb";
   stream_url?: string | null;
   promo_video_url?: string | null;
   background_video_url?: string | null;
   event_config?: { promoVideoUrl?: string | null; backgroundVideoUrl?: string | null } | null;
   submitted_by_email?: string | null;
   gate_instructions?: string | null;
+  highlights?: string[] | null;
+  faqs?: Array<{ question: string; answer: string }> | null;
   ticket_tiers?: AdminTier[];
 }
 
 const EMPTY_EVENT = (): Partial<AdminEvent> & { tiers: AdminTier[] } => ({
   title: "",
+  slug: "",
   category: "Music",
   venue: "",
   county: "Nairobi",
@@ -64,7 +71,11 @@ const EMPTY_EVENT = (): Partial<AdminEvent> & { tiers: AdminTier[] } => ({
   status: "published",
   promo_level: 0,
   featured_override: false,
+  organizer_verified: false,
+  fee_mode: "pass_to_buyer",
   gate_instructions: "",
+  highlights: [],
+  faqs: [],
   tiers: [{ name: "Regular", price_kes: 1500, capacity: 200, perks: ["General admission"] }],
 });
 
@@ -83,6 +94,67 @@ export default function AdminEventsTab({
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadingBgVideo, setUploadingBgVideo] = useState(false);
+  const [aiDrafting, setAiDrafting] = useState(false);
+  const [aiPromoCaption, setAiPromoCaption] = useState("");
+
+  const handleAiCopilot = async () => {
+    if (!editing || !(editing.title || "").trim()) {
+      notify("Enter an Event Title first so AI can draft copy & tiers.");
+      return;
+    }
+    setAiDrafting(true);
+    try {
+      const res = await fetch("/api/ai/event-copilot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editing.title,
+          category: editing.category,
+          county: editing.county,
+          venue: editing.venue,
+          startsAt: editing.starts_at,
+          eventFormat: editing.event_format,
+          notes: editing.description || undefined,
+          priceHintKes: editing.tiers?.[0]?.price_kes,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.draft) {
+        notify(json?.error || "AI copilot could not generate draft.");
+        return;
+      }
+      const d = json.draft;
+      const hasSoldTickets = (editing.tiers || []).some((t) => Number(t.sold || 0) > 0);
+      setEditing((prev) =>
+        prev
+          ? {
+              ...prev,
+              description: d.description || prev.description,
+              gate_instructions: d.gateInstructions || prev.gate_instructions,
+              highlights: Array.isArray(d.highlights) ? d.highlights : prev.highlights,
+              faqs: Array.isArray(d.faqs) ? d.faqs : prev.faqs,
+              tiers:
+                !hasSoldTickets && Array.isArray(d.suggestedTiers) && d.suggestedTiers.length > 0
+                  ? d.suggestedTiers.map((t: { name: string; price_kes: number; compare_at_price_kes: number | null; badge_text: string; capacity: number }) => ({
+                      name: t.name,
+                      price_kes: t.price_kes,
+                      compare_at_price_kes: t.compare_at_price_kes,
+                      badge_text: t.badge_text,
+                      capacity: t.capacity,
+                      perks: [],
+                    }))
+                  : prev.tiers,
+            }
+          : prev
+      );
+      setAiPromoCaption(d.promoCaption || "");
+      notify("AI populated event description, FAQs, gate notes & suggested KES tiers.");
+    } catch {
+      notify("Network error calling AI Event Copilot.");
+    } finally {
+      setAiDrafting(false);
+    }
+  };
 
   const filtered =
     filterStatus === "all"
@@ -93,6 +165,10 @@ export default function AdminEventsTab({
     setDeleteTierIds([]);
     setEditing({
       ...ev,
+      fee_mode: ev.fee_mode === "absorb" ? "absorb" : "pass_to_buyer",
+      organizer_verified: Boolean(ev.organizer_verified),
+      highlights: Array.isArray(ev.highlights) ? ev.highlights : [],
+      faqs: Array.isArray(ev.faqs) ? ev.faqs : [],
       promo_video_url: ev.promo_video_url || ev.event_config?.promoVideoUrl || "",
       background_video_url:
         ev.background_video_url || ev.event_config?.backgroundVideoUrl || "",
@@ -101,6 +177,36 @@ export default function AdminEventsTab({
       tiers:
         ev.ticket_tiers && ev.ticket_tiers.length > 0
           ? ev.ticket_tiers.map((t) => ({ ...t, perks: t.perks || [] }))
+          : [{ name: "General Admission", price_kes: 1000, capacity: 100, perks: [] }],
+    });
+  };
+
+  const openDuplicate = (ev: AdminEvent) => {
+    setDeleteTierIds([]);
+    setEditing({
+      ...ev,
+      id: undefined,
+      title: `${ev.title} (Copy)`.slice(0, 80),
+      slug: "",
+      status: "draft",
+      fee_mode: ev.fee_mode === "absorb" ? "absorb" : "pass_to_buyer",
+      organizer_verified: Boolean(ev.organizer_verified),
+      highlights: Array.isArray(ev.highlights) ? ev.highlights : [],
+      faqs: Array.isArray(ev.faqs) ? ev.faqs : [],
+      promo_video_url: ev.promo_video_url || ev.event_config?.promoVideoUrl || "",
+      background_video_url:
+        ev.background_video_url || ev.event_config?.backgroundVideoUrl || "",
+      starts_at: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16),
+      ends_at: "",
+      tiers:
+        ev.ticket_tiers && ev.ticket_tiers.length > 0
+          ? ev.ticket_tiers.map((t) => ({
+              ...t,
+              id: undefined,
+              sold: 0,
+              reserved: 0,
+              perks: t.perks || [],
+            }))
           : [{ name: "General Admission", price_kes: 1000, capacity: 100, perks: [] }],
     });
   };
@@ -288,6 +394,13 @@ export default function AdminEventsTab({
                 >
                   Edit &amp; Tiers
                 </button>
+                <button
+                  type="button"
+                  onClick={() => openDuplicate(ev)}
+                  className="btn ghost text-xs !py-1.5 !px-3"
+                >
+                  Duplicate
+                </button>
                 {ev.status !== "cancelled" && (
                   <button
                     type="button"
@@ -322,27 +435,69 @@ export default function AdminEventsTab({
             onSubmit={handleSave}
             className="panel !p-6 max-w-3xl w-full my-8 space-y-5 bg-[var(--card)]"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xl font-bold" style={{ fontFamily: "Syne" }}>
                 {editing.id ? "Edit Event & Tiers" : "Create New Event"}
               </h3>
-              <button
-                type="button"
-                onClick={() => setEditing(null)}
-                className="btn ghost text-xs !py-1 !px-3"
-              >
-                ✕ Close
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleAiCopilot}
+                  disabled={aiDrafting}
+                  className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold cursor-pointer"
+                >
+                  {aiDrafting ? "✨ Drafting…" : "✨ AI Fill Copy & Tiers"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditing(null)}
+                  className="btn ghost text-xs !py-1 !px-3"
+                >
+                  ✕ Close
+                </button>
+              </div>
             </div>
+            {aiPromoCaption && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs flex flex-wrap items-center justify-between gap-2">
+                <span className="text-emerald-200">{aiPromoCaption}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(aiPromoCaption);
+                    notify("Promo caption copied!");
+                  }}
+                  className="px-2 py-1 rounded bg-white/10 text-[var(--ink)] text-[10px] border-0 cursor-pointer"
+                >
+                  Copy Promo
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="md:col-span-2">
+              <div>
                 <label className="block text-xs text-[var(--mute)] mb-1">Event Title</label>
                 <input
                   required
                   maxLength={80}
                   value={editing.title || ""}
                   onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[var(--mute)] mb-1">
+                  URL Slug (optional, e.g. sol-fest-nairobi-2026)
+                </label>
+                <input
+                  maxLength={72}
+                  value={editing.slug || ""}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, "-"),
+                    })
+                  }
+                  placeholder="auto-generated if blank"
+                  className="font-mono text-xs"
                 />
               </div>
               <div>
@@ -539,6 +694,108 @@ export default function AdminEventsTab({
                   placeholder="https://meet.google.com/... or stream URL"
                 />
               </div>
+              <div>
+                <label className="block text-xs text-[var(--mute)] mb-1">Platform Fee Mode</label>
+                <select
+                  value={editing.fee_mode || "pass_to_buyer"}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      fee_mode: e.target.value as "pass_to_buyer" | "absorb",
+                    })
+                  }
+                >
+                  <option value="pass_to_buyer">Buyer Pays Service Fee</option>
+                  <option value="absorb">Organizer Absorbs Fee (0% Buyer Fee)</option>
+                </select>
+              </div>
+              <div className="flex items-center gap-2 pt-5">
+                <input
+                  id="admin-org-verified"
+                  type="checkbox"
+                  checked={Boolean(editing.organizer_verified)}
+                  onChange={(e) =>
+                    setEditing({ ...editing, organizer_verified: e.target.checked })
+                  }
+                  className="!w-4 !h-4"
+                />
+                <label htmlFor="admin-org-verified" className="text-xs text-[var(--ink)] cursor-pointer">
+                  Verified Organizer Badge
+                </label>
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs text-[var(--mute)] mb-1">
+                  Event Highlights (comma-separated)
+                </label>
+                <input
+                  value={(editing.highlights || []).join(", ")}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      highlights: e.target.value
+                        .split(",")
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                  placeholder="e.g. Live Band, Food Court, Free Parking, Cashless Bar"
+                />
+              </div>
+              <div className="md:col-span-2 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs text-[var(--mute)]">
+                    Event-Specific FAQs (optional)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditing({
+                        ...editing,
+                        faqs: [...(editing.faqs || []), { question: "", answer: "" }],
+                      })
+                    }
+                    className="btn ghost text-[11px] !py-1 !px-2.5"
+                  >
+                    + Add FAQ
+                  </button>
+                </div>
+                {(editing.faqs || []).map((faq, fIdx) => (
+                  <div key={fIdx} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center">
+                    <input
+                      placeholder="Question"
+                      value={faq.question}
+                      onChange={(e) => {
+                        const next = [...(editing.faqs || [])];
+                        next[fIdx] = { ...faq, question: e.target.value };
+                        setEditing({ ...editing, faqs: next });
+                      }}
+                      className="sm:col-span-2 !py-1.5 !text-xs"
+                    />
+                    <input
+                      placeholder="Answer"
+                      value={faq.answer}
+                      onChange={(e) => {
+                        const next = [...(editing.faqs || [])];
+                        next[fIdx] = { ...faq, answer: e.target.value };
+                        setEditing({ ...editing, faqs: next });
+                      }}
+                      className="sm:col-span-2 !py-1.5 !text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditing({
+                          ...editing,
+                          faqs: (editing.faqs || []).filter((_, i) => i !== fIdx),
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-red-950/60 text-red-300 border border-red-500/30 text-xs cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
 
             {/* Ticket Tiers Editor */}
@@ -708,6 +965,45 @@ export default function AdminEventsTab({
                             group_discount_pct: val,
                             group_discount_min_qty: val > 0 ? tier.group_discount_min_qty || 5 : null,
                           };
+                          setEditing({ ...editing, tiers: next });
+                        }}
+                        className="!py-1.5 !text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="sm:col-span-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-[var(--mute)] mb-1">
+                        Anchor / Gate Price (KES, optional)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="e.g. 2500"
+                        value={tier.compare_at_price_kes || ""}
+                        onChange={(e) => {
+                          const next = [...editing.tiers];
+                          next[idx] = {
+                            ...tier,
+                            compare_at_price_kes: e.target.value ? Number(e.target.value) : null,
+                          };
+                          setEditing({ ...editing, tiers: next });
+                        }}
+                        className="!py-1.5 !text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[var(--mute)] mb-1">
+                        Tier Badge (optional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={32}
+                        placeholder="e.g. Most Popular"
+                        value={tier.badge_text || ""}
+                        onChange={(e) => {
+                          const next = [...editing.tiers];
+                          next[idx] = { ...tier, badge_text: e.target.value };
                           setEditing({ ...editing, tiers: next });
                         }}
                         className="!py-1.5 !text-xs"

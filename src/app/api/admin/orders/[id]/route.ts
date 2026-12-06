@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireRole, logAudit } from "@/lib/auth";
 import { issueTicketsForPaidOrder } from "@/lib/order-settlement";
+import { dispatchWaitlistAlerts } from "@/lib/waitlist";
 
 export async function PATCH(
   req: NextRequest,
@@ -134,11 +135,22 @@ export async function PATCH(
         .update({ status: "expired" })
         .eq("id", order.id);
 
-      if (order.tier_id && order.order_type === "ticket") {
-        await supabaseAdmin.rpc("release_tier_reservation", {
-          p_tier_id: order.tier_id,
-          p_quantity: order.quantity,
-        });
+      if (order.order_type === "ticket") {
+        const { error: relErr } = await supabaseAdmin.rpc(
+          "release_order_items_reservation",
+          { p_order_id: order.id }
+        );
+        if (relErr && order.tier_id) {
+          await supabaseAdmin.rpc("release_tier_reservation", {
+            p_tier_id: order.tier_id,
+            p_quantity: order.quantity,
+          });
+        }
+        if (order.event_id) {
+          dispatchWaitlistAlerts({ eventId: order.event_id, limitPerRun: 15 }).catch(
+            () => {}
+          );
+        }
       }
 
       await logAudit({

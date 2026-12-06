@@ -83,6 +83,43 @@ export const KENYAN_COUNTIES = [
 
 export type DateWindow = "all" | "today" | "weekend" | "month";
 
+const DEFAULT_EVENT_DURATION_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * Returns true once an event's end time (or startsAt + 12h fallback) has passed.
+ */
+export function isEventEnded(
+  event: { startsAt: string; endsAt?: string | null },
+  nowMs = Date.now()
+): boolean {
+  if (event.endsAt) {
+    const endMs = new Date(event.endsAt).getTime();
+    if (!isNaN(endMs)) return endMs < nowMs;
+  }
+  const startMs = new Date(event.startsAt).getTime();
+  if (!isNaN(startMs)) {
+    return startMs + DEFAULT_EVENT_DURATION_MS < nowMs;
+  }
+  return false;
+}
+
+/**
+ * Generates a clean URL slug from an explicit slug or event title.
+ */
+export function buildEventSlug(
+  rawSlug: string | undefined | null,
+  fallbackTitle: string,
+  appendUniqueSuffix = false
+): string {
+  const base = String(rawSlug || fallbackTitle || "event")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)+/g, "")
+    .slice(0, 72) || "event";
+  return appendUniqueSuffix ? `${base}-${Date.now().toString(36)}` : base;
+}
+
 export function matchesDateWindow(startsAtIso: string, windowType: DateWindow): boolean {
   if (windowType === "all") return true;
   const dt = new Date(startsAtIso);
@@ -354,6 +391,7 @@ export async function getPublishedEvents(filters?: {
   category?: string;
   search?: string;
   county?: string;
+  includePast?: boolean;
 }): Promise<{ events: PublicEvent[]; source: "supabase" | "memory" }> {
   const cms = await getSiteCms().catch(() => null);
   const serviceFeePct = Number(cms?.platform?.serviceFeePct ?? 5);
@@ -400,13 +438,17 @@ export async function getPublishedEvents(filters?: {
         if (!error && data) {
           const rawRows = data as unknown as RawDbEvent[];
           const recentMap = await getRecentBookingsByEvent(rawRows.map((r) => r.id));
+          const mapped = rawRows.map((r) =>
+            mapDbEvent(r, {
+              serviceFeePct,
+              recentBookingsCount: recentMap.get(r.id) || 0,
+            })
+          );
+          const visible = filters?.includePast
+            ? mapped
+            : mapped.filter((ev) => !isEventEnded(ev));
           return {
-            events: rawRows.map((r) =>
-              mapDbEvent(r, {
-                serviceFeePct,
-                recentBookingsCount: recentMap.get(r.id) || 0,
-              })
-            ),
+            events: visible,
             source: "supabase",
           };
         }
@@ -416,6 +458,12 @@ export async function getPublishedEvents(filters?: {
     } catch (err) {
       console.error("getPublishedEvents Supabase error:", err);
     }
+
+    // Never leak hardcoded demo seed events into a live Supabase-connected environment
+    return {
+      events: [],
+      source: "supabase",
+    };
   }
 
   return {
