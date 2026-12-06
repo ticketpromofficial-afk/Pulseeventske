@@ -31,14 +31,9 @@ export default function AdminCmsTab({
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
-            Site CMS &amp; Platform Configuration
-          </h2>
-          <p className="text-xs text-[var(--mute)]">
-            Control homepage hero, announcement banner, sponsorship copy, partner marquee brands, promotion pricing, FAQs, and platform rules.
-          </p>
-        </div>
+        <h2 className="text-xl font-bold" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+          Site CMS &amp; Configuration
+        </h2>
         <button
           type="button"
           onClick={handleSave}

@@ -19,6 +19,12 @@ const BRAND_LOGOS: Record<string, BrandArtConfig> = {
   absa: { accentHex: "#BE0028", svgPath: "/brands/absa.svg" },
   jameson: { accentHex: "#004027", svgPath: "/brands/jameson.svg" },
   kcb: { accentHex: "#80BC00", svgPath: "/brands/kcb.svg" },
+  equity: { accentHex: "#9E2A2B", svgPath: "/brands/equity.png" },
+  kenyaairways: { accentHex: "#C8102E", svgPath: "/brands/kenyaairways.svg" },
+  eabl: { accentHex: "#D4880F", svgPath: "/brands/eabl.png" },
+  chickeninn: { accentHex: "#E31E24", svgPath: "/brands/chickeninn.png" },
+  bolt: { accentHex: "#34D186", svgPath: "/brands/bolt.svg" },
+  ncba: { accentHex: "#42332E", svgPath: "/brands/ncba.png" },
 };
 
 function renderFallbackLogo(name: string) {

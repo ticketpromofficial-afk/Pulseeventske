@@ -11,20 +11,21 @@ export const dynamic = "force-dynamic";
 const baseUrl = getSiteBaseUrl();
 
 export const metadata: Metadata = {
-  title: "Browse Live Events in Kenya",
+  title: "Upcoming Events in Kenya — Concerts, Festivals & Tech",
   description:
-    "Explore concerts, festivals, conferences, nightlife, and cultural events across Nairobi, Mombasa, Kisumu, and Nakuru. Instant M-Pesa QR ticketing.",
+    "Browse 30+ live concerts, festivals, comedy, sports & tech events in Nairobi, Mombasa, Kisumu & Nakuru. Instant M-Pesa QR passes.",
   alternates: {
     canonical: "/events",
   },
   openGraph: {
-    title: "Browse Live Events in Kenya | TicketProm",
+    title: "Upcoming Events in Kenya — Concerts, Festivals & Tech | TicketProm",
     description:
-      "Explore upcoming concerts, festivals, conferences, and nightlife across Kenya with M-Pesa ticketing.",
+      "Explore upcoming concerts, festivals, conferences, and nightlife across Kenya with instant M-Pesa QR passes.",
     url: `${baseUrl}/events`,
     type: "website",
     locale: "en_KE",
     siteName: "TicketProm",
+    images: [`${baseUrl}/opengraph-image`],
   },
 };
 
@@ -41,7 +42,7 @@ export default async function EventsPage() {
     url: `${baseUrl}/events`,
     mainEntity: {
       "@type": "ItemList",
-      itemListElement: events.slice(0, 20).map((ev, idx) => ({
+      itemListElement: events.slice(0, 30).map((ev, idx) => ({
         "@type": "ListItem",
         position: idx + 1,
         url: `${baseUrl}/events/${ev.slug || ev.id}`,

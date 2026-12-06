@@ -250,6 +250,7 @@ export default function AdminGrowthTab({
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
+          aria-pressed={subTab === "promos"}
           onClick={() => setSubTab("promos")}
           className={`chip !text-xs !py-1.5 !px-4 ${subTab === "promos" ? "on" : ""}`}
         >
@@ -257,6 +258,7 @@ export default function AdminGrowthTab({
         </button>
         <button
           type="button"
+          aria-pressed={subTab === "affiliates"}
           onClick={() => setSubTab("affiliates")}
           className={`chip !text-xs !py-1.5 !px-4 ${subTab === "affiliates" ? "on" : ""}`}
         >
@@ -264,6 +266,7 @@ export default function AdminGrowthTab({
         </button>
         <button
           type="button"
+          aria-pressed={subTab === "payouts"}
           onClick={() => setSubTab("payouts")}
           className={`chip !text-xs !py-1.5 !px-4 ${subTab === "payouts" ? "on" : ""}`}
         >
@@ -355,11 +358,10 @@ export default function AdminGrowthTab({
                     <td className="py-3 px-3">
                       <button
                         type="button"
+                        aria-pressed={p.is_active}
                         onClick={() => toggleActive(p.id, "promo", !p.is_active)}
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer border ${
-                          p.is_active
-                            ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                            : "bg-red-500/20 text-red-300 border-red-500/40"
+                        className={`chip !min-h-0 !py-1 !px-2.5 !text-[10px] font-bold ${
+                          p.is_active ? "on" : ""
                         }`}
                       >
                         {p.is_active ? "Active" : "Paused"}

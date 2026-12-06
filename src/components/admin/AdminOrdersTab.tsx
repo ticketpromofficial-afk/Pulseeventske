@@ -142,9 +142,10 @@ export default function AdminOrdersTab({
             <button
               key={st}
               type="button"
+              aria-pressed={statusFilter === st}
               onClick={() => setStatusFilter(st)}
               className={`chip !text-xs !py-1.5 !px-3 ${
-                statusFilter === st ? "!bg-[var(--a)] !text-black font-bold" : ""
+                statusFilter === st ? "on" : ""
               }`}
             >
               {st}
@@ -221,14 +222,14 @@ export default function AdminOrdersTab({
                         <button
                           type="button"
                           onClick={() => handleAction(o.id, "reconcile")}
-                          className="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] cursor-pointer"
+                          className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
                         >
                           Confirm
                         </button>
                         <button
                           type="button"
                           onClick={() => handleAction(o.id, "expire")}
-                          className="px-2 py-1 rounded bg-white/10 text-[var(--mute)] text-[10px] cursor-pointer border-0"
+                          className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
                         >
                           Expire
                         </button>
@@ -240,14 +241,14 @@ export default function AdminOrdersTab({
                           type="button"
                           onClick={() => handleResendEmail(o)}
                           disabled={resendingOrderId === o.id}
-                          className="px-2 py-1 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10px] cursor-pointer"
+                          className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
                         >
                           {resendingOrderId === o.id ? "Emailing…" : "Resend Email"}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleAction(o.id, "refund")}
-                          className="px-2 py-1 rounded bg-red-500/20 text-red-300 border border-red-500/30 text-[10px] cursor-pointer"
+                          className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
                         >
                           Refund &amp; Void
                         </button>
@@ -256,7 +257,7 @@ export default function AdminOrdersTab({
                     <button
                       type="button"
                       onClick={() => setInspectOrder(o)}
-                      className="px-2 py-1 rounded bg-white/5 text-[var(--ink)] text-[10px] cursor-pointer border border-[var(--line)]"
+                      className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
                     >
                       Daraja Log ({o.payment_events?.length || 0})
                     </button>

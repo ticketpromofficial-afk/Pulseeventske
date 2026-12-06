@@ -116,10 +116,11 @@ export default function EventCard({ event, savedIds, onToggleSave }: EventCardPr
         <button
           type="button"
           onClick={handleSaveClick}
+          aria-pressed={localSaved}
           aria-label={localSaved ? "Remove saved event" : "Save event"}
           className={`absolute top-3 right-3 z-[4] w-8 h-8 rounded-full flex items-center justify-center border backdrop-blur-sm cursor-pointer transition ${
             localSaved
-              ? "bg-[#c8102e] border-[#c8102e] text-white"
+              ? "kenya-flag-selected border-white/40 text-white"
               : "bg-black/55 border-white/25 text-white hover:bg-black/80"
           }`}
         >

@@ -213,7 +213,7 @@ export default function EventsSection({
             type="button"
             onClick={() => runAiDiscover()}
             disabled={aiSearching || search.trim().length < 2}
-            className="absolute right-1.5 px-2.5 py-1 rounded-full bg-[var(--ink)] text-[var(--bg)] text-[11px] font-bold flex items-center gap-1 cursor-pointer border-0 disabled:opacity-40"
+            className="absolute right-1.5 kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[11px]"
             title="Search naturally with AI (city, vibe, budget, weekend)"
           >
             <Sparkles className="w-3 h-3" />
@@ -262,6 +262,7 @@ export default function EventsSection({
           <button
             key={qf.id}
             type="button"
+            aria-pressed={quickFilter === qf.id}
             onClick={() => setQuickFilter(qf.id)}
             className={`chip !text-xs !py-1 !px-3 ${
               quickFilter === qf.id ? "on" : ""
@@ -301,7 +302,7 @@ export default function EventsSection({
               clearAiSearch();
               setSearch("");
             }}
-            className="text-[var(--mute)] hover:text-[var(--ink)] inline-flex items-center gap-1 bg-transparent border-0 cursor-pointer shrink-0"
+            className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[11px] shrink-0"
           >
             <X className="w-3.5 h-3.5" /> Clear
           </button>

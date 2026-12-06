@@ -33,7 +33,7 @@ export default function BackButton({
     <button
       type="button"
       onClick={handleBack}
-      className={`inline-flex items-center gap-2 text-xs font-semibold text-[var(--mute)] hover:text-[var(--ink)] bg-[var(--surface)] border border-[var(--line)] hover:border-[var(--ink)] px-3.5 py-2 rounded-full transition-colors cursor-pointer ${className}`}
+      className={`kenya-flag-btn !text-xs !py-2 !px-3.5 !min-h-0 ${className}`}
     >
       <ArrowLeft className="w-3.5 h-3.5" />
       <span>{label}</span>

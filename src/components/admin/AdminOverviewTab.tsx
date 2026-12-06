@@ -270,9 +270,9 @@ export default function AdminOverviewTab({
             <button
               type="button"
               onClick={onExpireStale}
-              className="text-[var(--a)] hover:underline cursor-pointer bg-transparent border-0 p-0 text-xs"
+              className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[11px]"
             >
-              Run Expiry Sweep
+              Run Sweep
             </button>
           </div>
         </div>
@@ -285,29 +285,29 @@ export default function AdminOverviewTab({
             <h3 className="text-base font-bold" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
               Live Launch Readiness
             </h3>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleSendTestEmail}
                 disabled={testEmailSending}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-xs font-semibold cursor-pointer"
+                className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
               >
                 <Mail className="w-3.5 h-3.5" />
-                {testEmailSending ? "Sending Test…" : "Test Resend Email"}
+                {testEmailSending ? "Sending…" : "Test Resend Email"}
               </button>
               <button
                 type="button"
                 onClick={handleTestAi}
                 disabled={testAiLoading}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/30 text-xs font-semibold cursor-pointer"
+                className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                {testAiLoading ? "Testing Gemini…" : "Test Gemini AI"}
+                {testAiLoading ? "Testing…" : "Test Gemini AI"}
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate("events")}
-                className="text-xs text-[var(--a)] hover:underline bg-transparent border-0 cursor-pointer"
+                className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
               >
                 Manage Events →
               </button>
@@ -407,7 +407,7 @@ export default function AdminOverviewTab({
             type="button"
             onClick={fetchAiBrief}
             disabled={aiLoading}
-            className="text-xs px-2.5 py-1 rounded-lg bg-white/5 border border-[var(--line)] text-[var(--ink)] hover:border-[var(--a)] cursor-pointer"
+            className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
           >
             {aiLoading ? "Analyzing…" : "↻ Refresh AI Brief"}
           </button>
@@ -415,7 +415,7 @@ export default function AdminOverviewTab({
 
         {!aiBrief ? (
           <p className="text-xs text-[var(--mute)]">
-            {aiLoading ? "Analyzing live orders, event sell-through, and review queue…" : "Click Refresh AI Brief for operational analysis."}
+            {aiLoading ? "Analyzing…" : "Click Refresh AI Brief."}
           </p>
         ) : (
           <div className="space-y-4">
@@ -454,7 +454,7 @@ export default function AdminOverviewTab({
                         <button
                           type="button"
                           onClick={() => onNavigate(r.targetTab!)}
-                          className="text-[var(--a)] hover:underline bg-transparent border-0 cursor-pointer shrink-0 text-[11px]"
+                          className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[11px] shrink-0"
                         >
                           Open →
                         </button>
@@ -493,7 +493,7 @@ export default function AdminOverviewTab({
                   key={i}
                   type="button"
                   onClick={() => onNavigate(act.tab)}
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-[var(--line)] text-xs text-[var(--ink)] cursor-pointer"
+                  className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
                   title={act.detail}
                 >
                   {act.label} →
@@ -514,9 +514,9 @@ export default function AdminOverviewTab({
             <button
               type="button"
               onClick={() => onNavigate("events")}
-              className="text-xs text-[var(--a)] hover:underline bg-transparent border-0 cursor-pointer"
+              className="kenya-flag-btn !min-h-0 !py-1 !px-3 !text-xs"
             >
-              Manage all events →
+              Manage Events →
             </button>
           </div>
           <div className="space-y-3">
@@ -536,14 +536,14 @@ export default function AdminOverviewTab({
                   <button
                     type="button"
                     onClick={() => onApproveEvent(ev.id)}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500 text-black text-xs font-bold cursor-pointer border-0"
+                    className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
                   >
                     ✓ Approve &amp; Publish
                   </button>
                   <button
                     type="button"
                     onClick={() => onRejectEvent(ev.id)}
-                    className="px-3 py-1.5 rounded-lg bg-red-500/20 text-red-300 border border-red-500/40 text-xs font-semibold cursor-pointer"
+                    className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
                   >
                     Reject
                   </button>
@@ -564,7 +564,7 @@ export default function AdminOverviewTab({
             <button
               type="button"
               onClick={() => onNavigate("events")}
-              className="text-xs text-[var(--a)] hover:underline bg-transparent border-0 cursor-pointer"
+              className="kenya-flag-btn !min-h-0 !py-1 !px-3 !text-xs"
             >
               Edit Events →
             </button>
@@ -595,7 +595,7 @@ export default function AdminOverviewTab({
               );
             })}
             {events.length === 0 && (
-              <p className="text-xs text-[var(--mute)]">No events created yet.</p>
+              <p className="text-xs text-[var(--mute)]">No events yet.</p>
             )}
           </div>
         </div>
@@ -608,7 +608,7 @@ export default function AdminOverviewTab({
             <button
               type="button"
               onClick={() => onNavigate("audit")}
-              className="text-xs text-[var(--a)] hover:underline bg-transparent border-0 cursor-pointer"
+              className="kenya-flag-btn !min-h-0 !py-1 !px-3 !text-xs"
             >
               Full Audit Log →
             </button>
@@ -636,7 +636,7 @@ export default function AdminOverviewTab({
               </div>
             ))}
             {recentAudit.length === 0 && (
-              <p className="text-xs text-[var(--mute)] py-4">No activity logged yet.</p>
+              <p className="text-xs text-[var(--mute)] py-4">No activity yet.</p>
             )}
           </div>
         </div>

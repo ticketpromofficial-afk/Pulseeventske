@@ -49,17 +49,12 @@ export default function AdminSponsorsTab({
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2
-          className="text-xl font-bold"
-          style={{ fontFamily: "'JetBrains Mono', monospace" }}
-        >
-          Event Sponsorship Applications ({applications.length})
-        </h2>
-        <p className="text-xs text-[var(--mute)]">
-          Review organizer sponsorship pitches and match qualified events with partner brands.
-        </p>
-      </div>
+      <h2
+        className="text-xl font-bold"
+        style={{ fontFamily: "'JetBrains Mono', monospace" }}
+      >
+        Event Sponsorships ({applications.length})
+      </h2>
 
       {applications.length === 0 ? (
         <div className="panel p-8 text-center text-sm text-[var(--mute)]">
@@ -158,6 +153,7 @@ export default function AdminSponsorsTab({
                   <button
                     key={st}
                     type="button"
+                    aria-pressed={app.status === st}
                     disabled={busyId === app.id}
                     onClick={() => updateStatus(app, st)}
                     className={`chip !text-xs ${

@@ -50,6 +50,7 @@ export default function PulseExactApp({
   const [authUser, setAuthUser] = useState<AuthProfileState | null>(null);
   const [authLoaded, setAuthLoaded] = useState(false);
   const [organizerEvents, setOrganizerEvents] = useState<OrganizerEventSummary[]>([]);
+  const [activeNavHref, setActiveNavHref] = useState<string | null>(null);
 
   // Get Sponsors Application State
   const [spTitle, setSpTitle] = useState("");
@@ -1486,22 +1487,47 @@ export default function PulseExactApp({
           </span>
         </div>
         <div className="pulse-nav-links">
-          <Link className="btn ghost" href="/events">
+          <Link
+            className="btn ghost"
+            href="/events"
+            data-nav-active={activeNavHref === "/events" ? "true" : undefined}
+            onClick={() => setActiveNavHref("/events")}
+          >
             Events
           </Link>
-          <Link className="btn ghost" href="/my-tickets">
+          <Link
+            className="btn ghost"
+            href="/my-tickets"
+            data-nav-active={activeNavHref === "/my-tickets" ? "true" : undefined}
+            onClick={() => setActiveNavHref("/my-tickets")}
+          >
             My Tickets
           </Link>
-          <a className="btn ghost" href="#sponsors">
+          <a
+            className="btn ghost"
+            href="#sponsors"
+            data-nav-active={activeNavHref === "#sponsors" ? "true" : undefined}
+            onClick={() => setActiveNavHref("#sponsors")}
+          >
             Get Sponsors
           </a>
-          <Link className="btn ghost" href="/dashboard">
+          <Link
+            className="btn ghost"
+            href="/dashboard"
+            data-nav-active={activeNavHref === "/dashboard" ? "true" : undefined}
+            onClick={() => setActiveNavHref("/dashboard")}
+          >
             Organizers
           </Link>
           <span className="pulse-nav-desktop-toggle">
             <ThemeToggle />
           </span>
-          <Link className="btn pulse-nav-list-cta" href="/dashboard?action=create">
+          <Link
+            className="btn pulse-nav-list-cta"
+            href="/dashboard?action=create"
+            data-nav-active={activeNavHref === "/dashboard?action=create" ? "true" : undefined}
+            onClick={() => setActiveNavHref("/dashboard?action=create")}
+          >
             List your event
           </Link>
         </div>

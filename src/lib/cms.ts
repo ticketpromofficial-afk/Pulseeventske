@@ -101,6 +101,12 @@ export const DEFAULT_PARTNERS: CmsPartnerBrand[] = [
   { id: "absa", name: "Absa Kenya", category: "Banking Partner", active: true },
   { id: "jameson", name: "Jameson", category: "Nightlife Partner", active: true },
   { id: "kcb", name: "KCB Bank", category: "Finance Partner", active: true },
+  { id: "equity", name: "Equity Bank", category: "Banking Partner", active: true },
+  { id: "kenyaairways", name: "Kenya Airways", category: "Official Airline", active: true },
+  { id: "eabl", name: "EABL", category: "Hospitality Partner", active: true },
+  { id: "chickeninn", name: "Chicken Inn", category: "Festival Dining", active: true },
+  { id: "bolt", name: "Bolt", category: "Mobility Partner", active: true },
+  { id: "ncba", name: "NCBA Bank", category: "Financial Partner", active: true },
 ];
 
 export const DEFAULT_CMS: SiteCmsData = {

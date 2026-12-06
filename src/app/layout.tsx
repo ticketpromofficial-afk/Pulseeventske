@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     template: "%s | TicketProm",
   },
   description:
-    "Discover concerts, festivals, tech summits, and nightlife across Kenya. Reserve event tickets in seconds or connect your event with sponsors.",
+    "Book concerts, festivals, tech summits & nightlife in Kenya. Pay via M-Pesa STK Push and receive instant QR passes by SMS & Email.",
   keywords: [
     "Kenya events",
     "Nairobi concerts",
@@ -44,15 +44,24 @@ export const metadata: Metadata = {
     locale: "en_KE",
     url: siteUrl,
     siteName: "TicketProm",
-    title: "TicketProm: Live Events, Ticketing & Event Sponsors in Kenya",
+    title: "TicketProm: Live Events, M-Pesa Ticketing & Sponsors in Kenya",
     description:
-      "Discover concerts, festivals, tech summits, and nightlife across Kenya and reserve your passes in seconds.",
+      "Book concerts, festivals, tech summits & nightlife across Kenya with instant M-Pesa QR passes.",
+    images: [
+      {
+        url: `${siteUrl}/opengraph-image`,
+        width: 1200,
+        height: 630,
+        alt: "TicketProm — Live Events & M-Pesa Ticketing in Kenya",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "TicketProm: Live Events & Ticketing in Kenya",
+    title: "TicketProm: Live Events & M-Pesa Ticketing in Kenya",
     description:
-      "Discover concerts, festivals, tech summits, and nightlife across Kenya with instant digital gate passes.",
+      "Discover concerts, festivals, tech summits, and nightlife across Kenya with instant QR passes.",
+    images: [`${siteUrl}/opengraph-image`],
   },
   robots: {
     index: true,
@@ -73,8 +82,13 @@ export const metadata: Metadata = {
     address: false,
   },
   icons: {
-    icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%230b0d0c'/><rect x='0' y='0' width='64' height='7' fill='%23c8102e'/><rect x='0' y='57' width='64' height='7' fill='%23006b3f'/><path d='M12 22h40v6a4 4 0 0 0 0 8v6H12v-6a4 4 0 0 0 0-8z' fill='none' stroke='%23ffffff' stroke-width='2.5'/><text x='32' y='39' text-anchor='middle' font-family='monospace' font-weight='800' font-size='20' fill='%23ffffff'>TP</text></svg>",
-    apple: "/icons/icon-192.png",
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48", type: "image/x-icon" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
   },
   appleWebApp: {
     capable: true,

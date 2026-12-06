@@ -88,21 +88,23 @@ export default function AdminAuditTab({
       <div className="flex gap-2">
         <button
           type="button"
+          aria-pressed={view === "audit"}
           onClick={() => setView("audit")}
           className={`chip !text-xs !py-1.5 !px-4 ${
-            view === "audit" ? "!bg-[var(--a)] !text-black font-bold" : ""
+            view === "audit" ? "on" : ""
           }`}
         >
-          Admin &amp; Payment Audit ({auditLogs.length})
+          Audit Log ({auditLogs.length})
         </button>
         <button
           type="button"
+          aria-pressed={view === "scans"}
           onClick={() => setView("scans")}
           className={`chip !text-xs !py-1.5 !px-4 ${
-            view === "scans" ? "!bg-[var(--a)] !text-black font-bold" : ""
+            view === "scans" ? "on" : ""
           }`}
         >
-          Gate Scan Activity ({ticketScans.length})
+          Gate Scans ({ticketScans.length})
         </button>
       </div>
 

@@ -211,10 +211,11 @@ export default function AdminShell({
                 <button
                   key={t.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setTab(t.id)}
-                  className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer border-0 text-left ${
+                  className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border-0 text-left ${
                     active
-                      ? "bg-[var(--btn-bg)] text-[var(--btn-ink)] font-bold"
+                      ? "kenya-flag-selected"
                       : "bg-transparent text-[var(--mute)] hover:bg-[var(--bg)] hover:text-[var(--ink)]"
                   }`}
                 >
@@ -248,7 +249,7 @@ export default function AdminShell({
           <button
             type="button"
             onClick={handleLogout}
-            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-red-300 hover:bg-red-950/40 bg-transparent border-0 cursor-pointer text-left"
+            className="kenya-flag-btn !justify-start !min-h-0 !py-2 !px-3 !text-xs"
           >
             <LogOut className="w-4 h-4" /> Sign Out
           </button>
@@ -270,7 +271,7 @@ export default function AdminShell({
               type="button"
               onClick={loadAll}
               disabled={loading}
-              className="btn ghost text-xs !py-2 !px-3 gap-1.5"
+              className="btn ghost text-xs !py-2 !px-3 !min-h-0 gap-1.5"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh
@@ -278,7 +279,7 @@ export default function AdminShell({
             <button
               type="button"
               onClick={handleLogout}
-              className="lg:hidden btn ghost text-xs !py-2 !px-3 text-[var(--a)]"
+              className="lg:hidden btn ghost text-xs !py-2 !px-3 !min-h-0"
             >
               Sign Out
             </button>

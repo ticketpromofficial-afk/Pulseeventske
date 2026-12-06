@@ -1,0 +1,121 @@
+import { describe, test, expect } from "vitest";
+import fs from "fs";
+import path from "path";
+import { NextRequest } from "next/server";
+import { DEFAULT_PARTNERS } from "../src/lib/cms";
+import { KENYA_30_EVENTS, LEGACY_DEMO_SLUGS } from "../src/lib/kenya-30-events";
+
+describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
+  test("DEFAULT_PARTNERS includes 16 active brand sponsors with genuine logo assets on disk", () => {
+    expect(DEFAULT_PARTNERS).toHaveLength(16);
+    const ids = DEFAULT_PARTNERS.map((p) => p.id);
+    expect(new Set(ids).size).toBe(16);
+
+    const partnerLogosSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/home/PartnerLogos.tsx"),
+      "utf8"
+    );
+
+    const expectedAssets: Record<string, string> = {
+      equity: "equity.png",
+      kenyaairways: "kenyaairways.svg",
+      eabl: "eabl.png",
+      chickeninn: "chickeninn.png",
+      bolt: "bolt.svg",
+      ncba: "ncba.png",
+    };
+
+    for (const [brand, file] of Object.entries(expectedAssets)) {
+      expect(ids).toContain(brand);
+      expect(partnerLogosSrc).toContain(`/brands/${file}`);
+      const assetPath = path.resolve(process.cwd(), "public/brands", file);
+      expect(fs.existsSync(assetPath)).toBe(true);
+      const buf = fs.readFileSync(assetPath);
+      expect(buf.length).toBeGreaterThan(1000);
+      if (file.endsWith(".svg")) {
+        const text = buf.toString("utf8");
+        expect(text).toContain("<svg");
+        expect(text).toContain("<path");
+      } else {
+        // Verify PNG magic signature
+        expect(buf.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      }
+    }
+  });
+
+  test("KENYA_30_EVENTS defines 30 unique real Kenyan upcoming events with valid tiers", () => {
+    expect(KENYA_30_EVENTS).toHaveLength(30);
+    const slugs = new Set<string>();
+    const ids = new Set<string>();
+
+    for (const ev of KENYA_30_EVENTS) {
+      expect(ev.title.length).toBeGreaterThan(5);
+      expect(ev.title.length).toBeLessThanOrEqual(80);
+      expect(LEGACY_DEMO_SLUGS).not.toContain(ev.slug);
+      expect(slugs.has(ev.slug)).toBe(false);
+      expect(ids.has(ev.id)).toBe(false);
+      slugs.add(ev.slug);
+      ids.add(ev.id);
+
+      expect(ev.tiers.length).toBeGreaterThanOrEqual(1);
+      for (const t of ev.tiers) {
+        expect(t.capacity).toBeGreaterThan(0);
+        expect(t.price_kes).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  test("POST /api/admin/seed-events enforces admin RBAC", async () => {
+    const mod = await import("../src/app/api/admin/seed-events/route");
+    const req = new NextRequest("http://localhost:3000/api/admin/seed-events", {
+      method: "POST",
+    });
+    const res = await mod.POST(req);
+    expect([401, 403]).toContain(res.status);
+  });
+
+  test("globals.css applies Kenyan flag styling to all button classes and selected states", () => {
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/globals.css"),
+      "utf8"
+    );
+    expect(css).toContain("--kenya-flag-fill:");
+    expect(css).toContain(".btn.ghost");
+    expect(css).toContain(".btn-secondary");
+    expect(css).toContain(".kenya-flag-btn");
+    expect(css).toContain('.chip[aria-pressed="true"]');
+    expect(css).toContain(".kenya-flag-selected");
+    expect(css).toContain('.pulse-nav-links [data-nav-active="true"]');
+    expect(css).toContain('.pulse-home .ev button[data-m="1"]');
+  });
+
+  test("crawlable favicon, OG preview files, and non-duplicated event metadata exist", () => {
+    for (const rel of [
+      "public/favicon.ico",
+      "public/icon.svg",
+      "public/icons/icon-192.png",
+      "public/icons/icon-512.png",
+      "src/app/icon.tsx",
+      "src/app/apple-icon.tsx",
+      "src/app/opengraph-image.tsx",
+      "src/app/(site)/events/[id]/opengraph-image.tsx",
+    ]) {
+      expect(fs.existsSync(path.resolve(process.cwd(), rel))).toBe(true);
+    }
+
+    const layoutSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/layout.tsx"),
+      "utf8"
+    );
+    expect(layoutSrc).toContain('url: "/favicon.ico"');
+    expect(layoutSrc).not.toContain('icon: "data:image/svg+xml');
+
+    const eventPageSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/(site)/events/[id]/page.tsx"),
+      "utf8"
+    );
+    expect(eventPageSrc).toContain("AggregateOffer");
+    expect(eventPageSrc).toContain("OnlineEventAttendanceMode");
+    expect(eventPageSrc).not.toContain("Tickets & Info | TicketProm");
+  });
+});

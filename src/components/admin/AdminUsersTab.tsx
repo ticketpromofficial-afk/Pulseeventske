@@ -153,11 +153,10 @@ export default function AdminUsersTab({
                 <td className="py-3 px-3">
                   <button
                     type="button"
+                    aria-pressed={u.is_active ?? true}
                     onClick={() => updateUser(u.id, { isActive: !(u.is_active ?? true) })}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer border ${
-                      u.is_active ?? true
-                        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                        : "bg-red-500/20 text-red-300 border-red-500/40"
+                    className={`chip !min-h-0 !py-1 !px-2.5 !text-[10px] font-bold ${
+                      u.is_active ?? true ? "on" : ""
                     }`}
                   >
                     {u.is_active ?? true ? "Active" : "Disabled"}

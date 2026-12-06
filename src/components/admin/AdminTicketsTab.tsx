@@ -184,14 +184,14 @@ export default function AdminTicketsTab({
                     <Link
                       href={`/tickets/${t.code}`}
                       target="_blank"
-                      className="px-2 py-1 rounded bg-white/5 border border-[var(--line)] text-[10px]"
+                      className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
                     >
                       Pass ↗
                     </Link>
                     <button
                       type="button"
                       onClick={() => handleAction(t.id, "resend_sms")}
-                      className="px-2 py-1 rounded bg-white/5 border border-[var(--line)] text-[10px] cursor-pointer"
+                      className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
                     >
                       Resend SMS
                     </button>
@@ -199,7 +199,7 @@ export default function AdminTicketsTab({
                       <button
                         type="button"
                         onClick={() => handleAction(t.id, "void")}
-                        className="px-2 py-1 rounded bg-red-500/20 text-red-300 border border-red-500/30 text-[10px] cursor-pointer"
+                        className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
                       >
                         Void
                       </button>
@@ -207,7 +207,7 @@ export default function AdminTicketsTab({
                       <button
                         type="button"
                         onClick={() => handleAction(t.id, "reinstate")}
-                        className="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] cursor-pointer"
+                        className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
                       >
                         Reinstate
                       </button>

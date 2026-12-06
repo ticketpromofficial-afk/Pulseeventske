@@ -847,21 +847,20 @@ function OrganizerDashboardContent() {
         <div className="flex flex-wrap gap-2 mb-4">
           {(
             [
-              { id: "overview", label: "Overview & Attendees" },
-              { id: "events", label: `Events & Tiers (${events.length})` },
-              { id: "promos", label: `Promos & Affiliates (${promoCodes.length + affiliates.length})` },
-              { id: "staff", label: `Gate Staff & Scans (${staff.length})` },
-              { id: "payouts", label: `Payouts & Sponsors` },
+              { id: "overview", label: "Overview" },
+              { id: "events", label: `Events (${events.length})` },
+              { id: "promos", label: `Promos (${promoCodes.length + affiliates.length})` },
+              { id: "staff", label: `Gate Staff (${staff.length})` },
+              { id: "payouts", label: "Payouts & Sponsors" },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
+              aria-pressed={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`chip !text-xs !py-1.5 !px-4 transition-all ${
-                activeTab === tab.id
-                  ? "!bg-[var(--ink)] !text-[var(--bg)] font-bold"
-                  : ""
+                activeTab === tab.id ? "on" : ""
               }`}
             >
               {tab.label}
@@ -874,11 +873,11 @@ function OrganizerDashboardContent() {
           {["All", ...events.map((e) => e.title)].map((evt) => (
             <button
               key={evt}
+              type="button"
+              aria-pressed={selectedEvent === evt}
               onClick={() => setSelectedEvent(evt)}
               className={`chip !text-xs !py-1.5 !px-4 transition-all ${
-                selectedEvent === evt
-                  ? "!bg-[var(--a)] !text-[var(--bg)] font-bold"
-                  : ""
+                selectedEvent === evt ? "on" : ""
               }`}
             >
               {evt}
@@ -905,8 +904,8 @@ function OrganizerDashboardContent() {
                 </div>
                 <span className="text-xs text-emerald-400 mt-1 inline-block">
                   {netRevenueStat !== null && selectedEvent === "All"
-                    ? `Net organizer share: ${formatKES(netRevenueStat)}`
-                    : "Completed ticket sales"}
+                    ? `Net: ${formatKES(netRevenueStat)}`
+                    : "Settled"}
                 </span>
               </div>
 
@@ -918,19 +917,16 @@ function OrganizerDashboardContent() {
                   className="text-2xl sm:text-3xl font-extrabold text-[var(--ink)] mt-2"
                   style={{ fontFamily: "'JetBrains Mono', monospace" }}
                 >
-                  {filteredAttendees.length}{" "}
-                  <span className="text-xs font-normal text-[var(--mute)]">
-                    passes
-                  </span>
+                  {filteredAttendees.length}
                 </div>
                 <span className="text-xs text-[var(--mute)] mt-1 inline-block">
-                  Across {events.length} event{events.length === 1 ? "" : "s"}
+                  {events.length} event{events.length === 1 ? "" : "s"}
                 </span>
               </div>
 
               <div className="panel !p-5">
                 <span className="text-xs uppercase tracking-wider text-[var(--mute)]">
-                  Admitted at the Gate
+                  Gate Check-In
                 </span>
                 <div
                   className="text-2xl sm:text-3xl font-extrabold text-[var(--ink)] mt-2"
@@ -943,13 +939,13 @@ function OrganizerDashboardContent() {
                     (checkedInCount / Math.max(1, filteredAttendees.length)) *
                       100
                   )}
-                  % of attendees checked in
+                  % checked in
                 </span>
               </div>
 
               <div className="panel !p-5">
                 <span className="text-xs uppercase tracking-wider text-[var(--mute)]">
-                  Promoted Campaigns
+                  Promotions
                 </span>
                 <div
                   className="text-2xl sm:text-3xl font-extrabold text-[var(--ink)] mt-2"
@@ -958,7 +954,7 @@ function OrganizerDashboardContent() {
                   {events.filter((e) => e.promo_level > 0).length}
                 </div>
                 <span className="text-xs text-[var(--a)] mt-1 inline-block">
-                  Active Boost / Spotlight / Takeover
+                  Active
                 </span>
               </div>
             </div>
@@ -969,7 +965,7 @@ function OrganizerDashboardContent() {
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
                     <div className="panel !p-4">
                       <span className="text-[10px] uppercase tracking-wider text-[var(--mute)]">
-                        M-Pesa Checkout Conversion
+                        M-Pesa Conversion
                       </span>
                       <div className="text-xl font-extrabold mt-1 font-mono text-[var(--b)]">
                         {Math.round(
@@ -980,40 +976,34 @@ function OrganizerDashboardContent() {
                         %
                       </div>
                       <div className="text-[11px] text-[var(--mute)]">
-                        {funnelStats.paidOrders} paid / {funnelStats.paidOrders + funnelStats.abandonedOrders} started
+                        {funnelStats.paidOrders} / {funnelStats.paidOrders + funnelStats.abandonedOrders} paid
                       </div>
                     </div>
                     <div className="panel !p-4">
                       <span className="text-[10px] uppercase tracking-wider text-[var(--mute)]">
-                        Abandoned M-Pesa Volume
+                        Abandoned Checkout
                       </span>
                       <div className="text-xl font-extrabold mt-1 font-mono text-[var(--a)]">
                         {formatKES(funnelStats.abandonedKes)}
                       </div>
                       <div className="text-[11px] text-[var(--mute)]">
-                        {funnelStats.abandonedOrders} timed-out / cancelled
+                        {funnelStats.abandonedOrders} incomplete
                       </div>
                     </div>
                     <div className="panel !p-4">
                       <span className="text-[10px] uppercase tracking-wider text-[var(--mute)]">
-                        Auto-Recovery Nudges
+                        Recovery Sent
                       </span>
                       <div className="text-xl font-extrabold mt-1 font-mono">
                         {funnelStats.recoveryNudgesSent}
                       </div>
-                      <div className="text-[11px] text-[var(--mute)]">
-                        SMS sent to expired orders
-                      </div>
                     </div>
                     <div className="panel !p-4">
                       <span className="text-[10px] uppercase tracking-wider text-[var(--mute)]">
-                        Sold-Out Waitlist Demand
+                        Waitlist Demand
                       </span>
                       <div className="text-xl font-extrabold mt-1 font-mono">
                         {funnelStats.waitlistLeads}
-                      </div>
-                      <div className="text-[11px] text-[var(--mute)]">
-                        Fans waiting for drops
                       </div>
                     </div>
                   </div>
@@ -1418,8 +1408,9 @@ function OrganizerDashboardContent() {
                         </div>
                         <button
                           type="button"
+                          aria-pressed={a.is_active}
                           onClick={() => handleTogglePromo(a.id, "affiliate", !a.is_active)}
-                          className="chip !text-[10px] !py-1 !px-2.5"
+                          className={`chip !min-h-0 !text-[10px] !py-1 !px-2.5 ${a.is_active ? "on" : ""}`}
                         >
                           {a.is_active ? "Active" : "Paused"}
                         </button>
@@ -1646,7 +1637,7 @@ function OrganizerDashboardContent() {
                     type="button"
                     onClick={handleAiFillCreateEvent}
                     disabled={aiDrafting}
-                    className="chip !text-[11px] !py-1 !px-2.5 !text-emerald-500 dark:!text-emerald-300"
+                    className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[11px]"
                   >
                     {aiDrafting ? "✨ Drafting…" : "✨ AI Fill Copy & Tiers"}
                   </button>

@@ -146,7 +146,7 @@ export default function AdminPromosTab({
                     <button
                       type="button"
                       onClick={() => handleRevoke(p.id, p.event_id)}
-                      className="px-2 py-1 rounded bg-red-500/20 text-red-300 border border-red-500/30 text-[10px] cursor-pointer"
+                      className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
                     >
                       Revoke
                     </button>

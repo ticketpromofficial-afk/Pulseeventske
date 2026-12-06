@@ -15,6 +15,16 @@
   --b: #006b3f;
   --btn-ink: #ffffff;
   --btn-bg: #0b0d0c;
+  --kenya-flag-fill:
+    linear-gradient(180deg, rgba(11, 13, 12, 0.14) 0%, rgba(11, 13, 12, 0.34) 100%),
+    linear-gradient(
+      115deg,
+      #0b0d0c 0% 27%,
+      rgba(255, 255, 255, 0.88) 27% 29.2%,
+      #c8102e 29.2% 61%,
+      rgba(255, 255, 255, 0.88) 61% 63.2%,
+      #006b3f 63.2% 100%
+    );
   --shadow-sm: 0 1px 2px rgba(11, 13, 12, 0.05);
   --shadow-md: 0 12px 32px -12px rgba(11, 13, 12, 0.12);
   color-scheme: light;
@@ -149,26 +159,21 @@
 /* Primary & Secondary CTA Buttons — Kenyan Flag Fill */
 .btn,
 .btn-primary,
-.btn-gradient {
+.btn-gradient,
+.btn.ghost,
+.btn-secondary,
+.btn-outline,
+.kenya-flag-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.25);
   cursor: pointer;
   font: 700 14px "DM Sans", system-ui, sans-serif;
   color: #ffffff;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
-  background:
-    linear-gradient(180deg, rgba(11, 13, 12, 0.14) 0%, rgba(11, 13, 12, 0.34) 100%),
-    linear-gradient(
-      115deg,
-      #0b0d0c 0% 27%,
-      rgba(255, 255, 255, 0.88) 27% 29.2%,
-      #c8102e 29.2% 61%,
-      rgba(255, 255, 255, 0.88) 61% 63.2%,
-      #006b3f 63.2% 100%
-    );
+  background: var(--kenya-flag-fill);
   padding: 10px 20px;
   min-height: 44px;
   border-radius: 999px;
@@ -181,7 +186,11 @@
 
 .btn:hover,
 .btn-primary:hover,
-.btn-gradient:hover {
+.btn-gradient:hover,
+.btn.ghost:hover,
+.btn-secondary:hover,
+.btn-outline:hover,
+.kenya-flag-btn:hover {
   filter: brightness(1.06);
   transform: translateY(-1px);
   box-shadow: 0 10px 24px -10px rgba(200, 16, 46, 0.48), 0 6px 16px -8px rgba(0, 107, 63, 0.4);
@@ -189,53 +198,28 @@
 
 .btn:active,
 .btn-primary:active,
-.btn-gradient:active {
+.btn-gradient:active,
+.btn.ghost:active,
+.btn-secondary:active,
+.btn-outline:active,
+.kenya-flag-btn:active {
   transform: scale(0.985);
 }
 
 .btn:disabled,
 .btn-primary:disabled,
-.btn-gradient:disabled {
+.btn-gradient:disabled,
+.btn.ghost:disabled,
+.btn-secondary:disabled,
+.btn-outline:disabled,
+.kenya-flag-btn:disabled {
   opacity: 0.48;
   cursor: not-allowed;
   transform: none;
   filter: none;
 }
 
-.btn.ghost,
-.btn-secondary,
-.btn-outline {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  cursor: pointer;
-  font: 600 14px "DM Sans", system-ui, sans-serif;
-  background: transparent;
-  color: var(--ink);
-  text-shadow: none;
-  box-shadow: none;
-  border: 1px solid var(--line);
-  padding: 10px 18px;
-  min-height: 44px;
-  border-radius: 999px;
-  text-decoration: none;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.btn.ghost:hover,
-.btn-secondary:hover,
-.btn-outline:hover {
-  border-color: var(--ink);
-  background: var(--surface);
-  filter: none;
-  transform: translateY(-1px);
-  box-shadow: none;
-}
-
-/* Filter Chips */
+/* Filter Chips & Selected Toggle Buttons */
 .chip {
   border: 1px solid var(--line);
   background: var(--surface);
@@ -259,11 +243,20 @@
   border-color: var(--ink);
 }
 
-.chip.on {
-  background: var(--btn-bg);
-  color: var(--btn-ink);
-  border-color: transparent;
-  font-weight: 600;
+.chip.on,
+.chip[aria-pressed="true"],
+.chip[aria-selected="true"],
+button[aria-pressed="true"],
+button[aria-selected="true"],
+[role="tab"][aria-selected="true"],
+[data-selected="true"],
+.kenya-flag-selected {
+  background: var(--kenya-flag-fill) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+  border-color: rgba(255, 255, 255, 0.3) !important;
+  font-weight: 700;
+  box-shadow: 0 6px 16px -8px rgba(200, 16, 46, 0.42), 0 4px 12px -6px rgba(0, 107, 63, 0.36);
 }
 
 .grad-text {
@@ -445,12 +438,36 @@ canvas#gl, #bg2 {
   display: none;
 }
 
+.pulse-nav-links .btn,
 .pulse-nav-links .btn.ghost {
   padding: 6px 11px;
   min-height: 34px;
   font-size: 12px;
   white-space: nowrap;
   flex-shrink: 0;
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  text-shadow: none;
+  box-shadow: none;
+}
+
+.pulse-nav-links .btn:hover,
+.pulse-nav-links .btn.ghost:hover {
+  border-color: var(--ink);
+  background: var(--surface);
+  filter: none;
+  box-shadow: none;
+}
+
+.pulse-nav-links .btn:active,
+.pulse-nav-links .btn.ghost:active,
+.pulse-nav-links [data-nav-active="true"] {
+  background: var(--kenya-flag-fill);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: 0 4px 14px -6px rgba(11, 13, 12, 0.45);
 }
 
 @media (min-width: 640px) {
@@ -696,6 +713,23 @@ canvas#gl, #bg2 {
   font-weight: 800;
   line-height: 1.25;
   color: var(--ink);
+}
+
+.pulse-home .ev .btn.ghost,
+.pulse-home .ev button[data-m="1"] {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  text-shadow: none;
+  box-shadow: none;
+}
+
+.pulse-home .ev .btn.ghost:hover,
+.pulse-home .ev button[data-m="1"]:hover {
+  border-color: var(--ink);
+  background: var(--surface);
+  filter: none;
+  box-shadow: none;
 }
 
 .pulse-home .ev b {

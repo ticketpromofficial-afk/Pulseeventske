@@ -22,36 +22,46 @@ interface Props {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const event = await getPublishedEventByIdOrSlug(id);
-  if (!event) return { title: "Event Not Found | TicketProm" };
+  if (!event) return { title: "Event Not Found" };
 
-  const baseUrl =
-    process.env.NEXT_PUBLIC_BASE_URL || "https://ticketprom.co.ke";
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_BASE_URL || "https://ticketprom.co.ke"
+  ).replace(/\/+$/, "");
 
   const canonicalUrl = `${baseUrl}/events/${event.slug || event.id}`;
-  const ogImages = event.posterUrl
-    ? [{ url: event.posterUrl, alt: event.title }]
-    : undefined;
+  const ogImageUrl =
+    sanitizeUrl(event.posterUrl) ||
+    `${baseUrl}/events/${encodeURIComponent(event.slug || event.id)}/opengraph-image`;
+
+  const minPrice =
+    event.tiers.length > 0 ? Math.min(...event.tiers.map((t) => t.p)) : 0;
+  const priceTag = minPrice > 0 ? `From ${formatKES(minPrice)}` : "Free Entry";
+  const locationPart = event.county ? `${event.date}, ${event.county}` : event.date;
+  const seoTitle = `${event.title} • ${locationPart} • ${priceTag}`;
+  const seoDescription = `${event.date} at ${event.venue}. Passes ${
+    minPrice > 0 ? `from ${formatKES(minPrice)}` : "free RSVP"
+  } via M-Pesa with instant QR entry. ${event.desc}`.slice(0, 158);
 
   return {
-    title: `${event.title} Tickets & Info | TicketProm`,
-    description: event.desc,
+    title: seoTitle,
+    description: seoDescription,
     alternates: {
       canonical: canonicalUrl,
     },
     openGraph: {
-      title: `${event.title} | TicketProm`,
-      description: event.desc,
+      title: `${seoTitle} | TicketProm`,
+      description: seoDescription,
       type: "website",
       locale: "en_KE",
       url: canonicalUrl,
       siteName: "TicketProm",
-      images: ogImages,
+      images: [{ url: ogImageUrl, width: 1200, height: 630, alt: event.title }],
     },
     twitter: {
       card: "summary_large_image",
-      title: `${event.title} | TicketProm`,
-      description: event.desc,
-      images: event.posterUrl ? [event.posterUrl] : undefined,
+      title: `${seoTitle} | TicketProm`,
+      description: seoDescription,
+      images: [ogImageUrl],
     },
   };
 }
@@ -68,13 +78,58 @@ export default async function EventDetailPage({ params }: Props) {
   }
 
   const safePoster = sanitizeUrl(event.posterUrl);
-  const minPrice =
-    event.tiers.length > 0 ? Math.min(...event.tiers.map((t) => t.p)) : 0;
-  const baseUrl =
-    process.env.NEXT_PUBLIC_BASE_URL || "https://ticketprom.co.ke";
+  const prices = event.tiers.map((t) => t.p);
+  const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
+  const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_BASE_URL || "https://ticketprom.co.ke"
+  ).replace(/\/+$/, "");
+  const eventPageUrl = `${baseUrl}/events/${event.slug || event.id}`;
+  const eventImageUrl =
+    safePoster ||
+    `${baseUrl}/events/${encodeURIComponent(event.slug || event.id)}/opengraph-image`;
+
+  const attendanceMode =
+    event.eventFormat === "online"
+      ? "https://schema.org/OnlineEventAttendanceMode"
+      : event.eventFormat === "hybrid"
+      ? "https://schema.org/MixedEventAttendanceMode"
+      : "https://schema.org/OfflineEventAttendanceMode";
+
+  const eventLocation =
+    event.eventFormat === "online"
+      ? {
+          "@type": "VirtualLocation",
+          url: eventPageUrl,
+        }
+      : event.eventFormat === "hybrid"
+      ? [
+          {
+            "@type": "Place",
+            name: event.venue,
+            address: {
+              "@type": "PostalAddress",
+              addressLocality: event.county || "Nairobi",
+              addressCountry: "KE",
+            },
+          },
+          {
+            "@type": "VirtualLocation",
+            url: eventPageUrl,
+          },
+        ]
+      : {
+          "@type": "Place",
+          name: event.venue,
+          address: {
+            "@type": "PostalAddress",
+            addressLocality: event.county || "Nairobi",
+            addressCountry: "KE",
+          },
+        };
 
   const shareText = encodeURIComponent(
-    `Check out ${event.title} (${event.date} at ${event.venue}) on TicketProm: ${baseUrl}/events/${event.slug || event.id}`
+    `Check out ${event.title} (${event.date} at ${event.venue}) on TicketProm: ${eventPageUrl}`
   );
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
     `${event.venue}, ${event.county || "Kenya"}`
@@ -90,28 +145,34 @@ export default async function EventDetailPage({ params }: Props) {
     "@type": "Event",
     name: event.title,
     description: event.desc,
+    image: [eventImageUrl],
     startDate: event.startsAt,
     endDate: event.endsAt || event.startsAt,
     eventStatus: "https://schema.org/EventScheduled",
-    eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
-    location: {
-      "@type": "Place",
-      name: event.venue,
-      address: {
-        "@type": "PostalAddress",
-        addressLocality: event.county || "Nairobi",
-        addressCountry: "KE",
-      },
-    },
-    offers: {
-      "@type": "Offer",
-      url: `${baseUrl}/events/${event.slug || event.id}`,
-      price: minPrice,
-      priceCurrency: "KES",
-      availability: ended
-        ? "https://schema.org/SoldOut"
-        : "https://schema.org/InStock",
-    },
+    eventAttendanceMode: attendanceMode,
+    location: eventLocation,
+    offers:
+      event.tiers.length > 1
+        ? {
+            "@type": "AggregateOffer",
+            url: eventPageUrl,
+            lowPrice: minPrice,
+            highPrice: maxPrice,
+            offerCount: event.tiers.length,
+            priceCurrency: "KES",
+            availability: ended
+              ? "https://schema.org/SoldOut"
+              : "https://schema.org/InStock",
+          }
+        : {
+            "@type": "Offer",
+            url: eventPageUrl,
+            price: minPrice,
+            priceCurrency: "KES",
+            availability: ended
+              ? "https://schema.org/SoldOut"
+              : "https://schema.org/InStock",
+          },
     organizer: {
       "@type": "Organization",
       name: "TicketProm",

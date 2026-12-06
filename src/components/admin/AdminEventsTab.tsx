@@ -96,6 +96,24 @@ export default function AdminEventsTab({
   const [uploadingBgVideo, setUploadingBgVideo] = useState(false);
   const [aiDrafting, setAiDrafting] = useState(false);
   const [aiPromoCaption, setAiPromoCaption] = useState("");
+  const [seeding30, setSeeding30] = useState(false);
+
+  const handleSeed30Events = async () => {
+    setSeeding30(true);
+    try {
+      const res = await fetch("/api/admin/seed-events", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to seed events");
+      notify(
+        `Seeded ${data.seededEventsCount} Kenya events (${data.insertedTiersCount} new tiers).`
+      );
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Seed failed");
+    } finally {
+      setSeeding30(false);
+    }
+  };
 
   const handleAiCopilot = async () => {
     if (!editing || !(editing.title || "").trim()) {
@@ -300,9 +318,10 @@ export default function AdminEventsTab({
             <button
               key={st}
               type="button"
+              aria-pressed={filterStatus === st}
               onClick={() => setFilterStatus(st)}
               className={`chip !text-xs !py-1.5 !px-3.5 ${
-                filterStatus === st ? "!bg-[var(--a)] !text-black font-bold" : ""
+                filterStatus === st ? "on" : ""
               }`}
             >
               {st.replace("_", " ")} (
@@ -310,16 +329,26 @@ export default function AdminEventsTab({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setDeleteTierIds([]);
-            setEditing(EMPTY_EVENT());
-          }}
-          className="btn text-sm font-bold"
-        >
-          + Create Event
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSeed30Events}
+            disabled={seeding30}
+            className="btn ghost text-xs !min-h-0 !py-2 !px-3.5"
+          >
+            {seeding30 ? "Seeding…" : "Seed 30 Kenya Events"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteTierIds([]);
+              setEditing(EMPTY_EVENT());
+            }}
+            className="btn text-sm font-bold !min-h-0 !py-2 !px-4"
+          >
+            + Create Event
+          </button>
+        </div>
       </div>
 
       {/* Event List */}
@@ -373,7 +402,7 @@ export default function AdminEventsTab({
                   <button
                     type="button"
                     onClick={() => quickStatus(ev.id, "published")}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500 text-black text-xs font-bold border-0 cursor-pointer"
+                    className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
                   >
                     ✓ Approve
                   </button>
@@ -382,7 +411,7 @@ export default function AdminEventsTab({
                   <Link
                     href={`/events/${ev.slug || ev.id}`}
                     target="_blank"
-                    className="btn ghost text-xs !py-1.5 !px-3"
+                    className="btn ghost text-xs !min-h-0 !py-1.5 !px-3"
                   >
                     View Live ↗
                   </Link>
@@ -390,14 +419,14 @@ export default function AdminEventsTab({
                 <button
                   type="button"
                   onClick={() => openEdit(ev)}
-                  className="btn ghost text-xs !py-1.5 !px-3"
+                  className="btn ghost text-xs !min-h-0 !py-1.5 !px-3"
                 >
                   Edit &amp; Tiers
                 </button>
                 <button
                   type="button"
                   onClick={() => openDuplicate(ev)}
-                  className="btn ghost text-xs !py-1.5 !px-3"
+                  className="btn ghost text-xs !min-h-0 !py-1.5 !px-3"
                 >
                   Duplicate
                 </button>
@@ -405,7 +434,7 @@ export default function AdminEventsTab({
                   <button
                     type="button"
                     onClick={() => quickStatus(ev.id, "cancelled")}
-                    className="px-3 py-1.5 rounded-lg bg-amber-950/60 text-amber-300 border border-amber-500/30 text-xs cursor-pointer"
+                    className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
                   >
                     Cancel
                   </button>
@@ -413,7 +442,7 @@ export default function AdminEventsTab({
                 <button
                   type="button"
                   onClick={() => handleDelete(ev.id, ev.title)}
-                  className="px-3 py-1.5 rounded-lg bg-red-950/60 text-red-300 border border-red-500/30 text-xs cursor-pointer"
+                  className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
                 >
                   Delete
                 </button>
@@ -444,7 +473,7 @@ export default function AdminEventsTab({
                   type="button"
                   onClick={handleAiCopilot}
                   disabled={aiDrafting}
-                  className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold cursor-pointer"
+                  className="kenya-flag-btn !min-h-0 !py-1 !px-3 !text-xs"
                 >
                   {aiDrafting ? "✨ Drafting…" : "✨ AI Fill Copy & Tiers"}
                 </button>

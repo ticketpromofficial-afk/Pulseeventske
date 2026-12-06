@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="16" fill="#0b0d0c"/>
+  <rect x="0" y="0" width="64" height="8" rx="4" fill="#c8102e"/>
+  <rect x="0" y="9" width="64" height="2" fill="#ffffff"/>
+  <rect x="0" y="53" width="64" height="2" fill="#ffffff"/>
+  <rect x="0" y="56" width="64" height="8" rx="4" fill="#006b3f"/>
+  <path d="M12 21h40v6a4 4 0 0 0 0 8v6H12v-6a4 4 0 0 0 0-8z" fill="none" stroke="#ffffff" stroke-width="2.5"/>
+  <text x="32" y="38.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-weight="900" font-size="19" fill="#ffffff">TP</text>
+</svg>
