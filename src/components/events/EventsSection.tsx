@@ -350,7 +350,7 @@ export default function EventsSection({
           Loading live events…
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6 items-start">
           {paginatedEvents.map((ev) => (
             <div key={ev.id} className="space-y-1.5">
               {aiMatchReasons[ev.id] && (

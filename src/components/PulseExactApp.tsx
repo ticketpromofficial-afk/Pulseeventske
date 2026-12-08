@@ -464,17 +464,25 @@ export default function PulseExactApp({
               <div class="kenya-ribbon"></div>
               <div class="${
                 safePoster ? "" : "kenya-flag-cover"
-              }" style="position:relative;height:176px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;color:#ffffff;overflow:hidden">
+              }" style="position:relative;${
+                safePoster
+                  ? "overflow:hidden"
+                  : "height:176px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;color:#ffffff;overflow:hidden"
+              }">
                 ${
                   safePoster
                     ? `<img src="${esc(
                         safePoster
                       )}" alt="${esc(
                         e.title
-                      )}" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 22%;z-index:1;display:block" />`
+                      )}" loading="lazy" style="width:100%;height:auto;display:block;position:relative;z-index:1" />`
                     : ""
                 }
-                <div style="position:relative;z-index:4;display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <div style="${
+                  safePoster
+                    ? "position:absolute;top:10px;left:10px;right:10px;z-index:4;"
+                    : "position:relative;z-index:4;"
+                }display:flex;justify-content:space-between;align-items:center;gap:8px">
                   <span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(11,13,12,0.68)">${esc(
                     e.cat
                   )}</span>

@@ -94,51 +94,80 @@ export default function EventCard({ event, savedIds, onToggleSave }: EventCardPr
   return (
     <article className="card group relative flex flex-col h-full overflow-hidden hover:border-[var(--ink)]/40 transition-all duration-200">
       <div className="kenya-ribbon" />
-      <div
-        className={`h-56 sm:h-60 relative overflow-hidden flex items-end justify-between p-4 ${
-          safePoster ? "" : "kenya-flag-cover"
-        }`}
-      >
-        {safePoster && (
-          /* eslint-disable-next-line @next/next/no-img-element */
+      {safePoster ? (
+        <div className="relative overflow-hidden">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={safePoster}
             alt={event.title}
             loading="lazy"
-            className="absolute inset-0 w-full h-full object-cover object-[center_22%] z-[1] block"
+            className="w-full h-auto block"
           />
-        )}
-        <button
-          type="button"
-          onClick={handleSaveClick}
-          aria-pressed={localSaved}
-          aria-label={localSaved ? "Remove saved event" : "Save event"}
-          className={`absolute top-3 right-3 z-[4] w-8 h-8 rounded-full flex items-center justify-center border backdrop-blur-sm cursor-pointer transition ${
-            localSaved
-              ? "kenya-flag-selected border-white/40 text-white"
-              : "bg-black/55 border-white/25 text-white hover:bg-black/80"
-          }`}
-        >
-          <Bookmark className={`w-3.5 h-3.5 ${localSaved ? "fill-current" : ""}`} />
-        </button>
+          <button
+            type="button"
+            onClick={handleSaveClick}
+            aria-pressed={localSaved}
+            aria-label={localSaved ? "Remove saved event" : "Save event"}
+            className={`absolute top-3 right-3 z-[4] w-8 h-8 rounded-full flex items-center justify-center border backdrop-blur-sm cursor-pointer transition ${
+              localSaved
+                ? "kenya-flag-selected border-white/40 text-white"
+                : "bg-black/55 border-white/25 text-white hover:bg-black/80"
+            }`}
+          >
+            <Bookmark className={`w-3.5 h-3.5 ${localSaved ? "fill-current" : ""}`} />
+          </button>
 
-        <span className="relative z-[3] px-2.5 py-1 rounded-full text-[11px] font-semibold bg-black/65 backdrop-blur-sm border border-white/20 text-white">
-          {event.cat}
-        </span>
-        <div className="relative z-[3] flex items-center gap-1.5">
-          {urgencyTag && (
-            <span className="inline-flex items-center gap-1 bg-[#c8102e] text-white text-[10px] font-bold px-2.5 py-1 rounded-full shadow-sm">
-              <Flame className="w-3 h-3" />
-              {urgencyTag}
-            </span>
-          )}
-          {event.promo > 0 && (
-            <span className="bg-white text-[#0b0d0c] text-[11px] font-bold px-2.5 py-1 rounded-full shadow-sm">
-              {event.promo >= 2 ? "Featured" : "Boosted"}
-            </span>
-          )}
+          <span className="absolute bottom-3 left-3 z-[3] px-2.5 py-1 rounded-full text-[11px] font-semibold bg-black/65 backdrop-blur-sm border border-white/20 text-white">
+            {event.cat}
+          </span>
+          <div className="absolute bottom-3 right-3 z-[3] flex items-center gap-1.5">
+            {urgencyTag && (
+              <span className="inline-flex items-center gap-1 bg-[#c8102e] text-white text-[10px] font-bold px-2.5 py-1 rounded-full shadow-sm">
+                <Flame className="w-3 h-3" />
+                {urgencyTag}
+              </span>
+            )}
+            {event.promo > 0 && (
+              <span className="bg-white text-[#0b0d0c] text-[11px] font-bold px-2.5 py-1 rounded-full shadow-sm">
+                {event.promo >= 2 ? "Featured" : "Boosted"}
+              </span>
+            )}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="h-56 sm:h-60 relative overflow-hidden flex items-end justify-between p-4 kenya-flag-cover">
+          <button
+            type="button"
+            onClick={handleSaveClick}
+            aria-pressed={localSaved}
+            aria-label={localSaved ? "Remove saved event" : "Save event"}
+            className={`absolute top-3 right-3 z-[4] w-8 h-8 rounded-full flex items-center justify-center border backdrop-blur-sm cursor-pointer transition ${
+              localSaved
+                ? "kenya-flag-selected border-white/40 text-white"
+                : "bg-black/55 border-white/25 text-white hover:bg-black/80"
+            }`}
+          >
+            <Bookmark className={`w-3.5 h-3.5 ${localSaved ? "fill-current" : ""}`} />
+          </button>
+
+          <span className="relative z-[3] px-2.5 py-1 rounded-full text-[11px] font-semibold bg-black/65 backdrop-blur-sm border border-white/20 text-white">
+            {event.cat}
+          </span>
+          <div className="relative z-[3] flex items-center gap-1.5">
+            {urgencyTag && (
+              <span className="inline-flex items-center gap-1 bg-[#c8102e] text-white text-[10px] font-bold px-2.5 py-1 rounded-full shadow-sm">
+                <Flame className="w-3 h-3" />
+                {urgencyTag}
+              </span>
+            )}
+            {event.promo > 0 && (
+              <span className="bg-white text-[#0b0d0c] text-[11px] font-bold px-2.5 py-1 rounded-full shadow-sm">
+                {event.promo >= 2 ? "Featured" : "Boosted"}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="p-5 flex flex-col flex-grow gap-2.5">
         <h3

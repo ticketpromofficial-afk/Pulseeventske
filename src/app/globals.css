@@ -629,6 +629,7 @@ canvas#gl, #bg2 {
   display: grid;
   gap: 18px;
   grid-template-columns: 1fr;
+  align-items: start;
   width: 100%;
   margin-top: 20px;
 }
@@ -673,17 +674,17 @@ canvas#gl, #bg2 {
 }
 
 .pulse-home .ev .art.art-has-poster {
+  height: auto;
   padding: 0;
+  display: block;
 }
 
 .pulse-home .ev .art .art-poster {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  inset: auto;
   width: 100%;
-  height: 100%;
+  height: auto;
   padding: 0;
-  object-fit: cover;
-  object-position: center 22%;
   display: block;
   z-index: 2;
 }
@@ -1106,6 +1107,7 @@ canvas#gl, #bg2 {
 
 .marquee-track {
   display: flex;
+  align-items: flex-start;
   gap: 16px;
   width: max-content;
   animation: tp-marquee 38s linear infinite;

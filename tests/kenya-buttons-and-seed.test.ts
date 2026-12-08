@@ -121,7 +121,7 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
     expect(eventPageSrc).not.toContain("Tickets & Info | TicketProm");
   });
 
-  test("event poster cards fill the entire flag-cover area cleanly without bottom blur", () => {
+  test("event poster cards adapt automatically to every uploaded poster aspect ratio without bottom blur", () => {
     const css = fs.readFileSync(
       path.resolve(process.cwd(), "src/app/globals.css"),
       "utf8"
@@ -136,18 +136,18 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
     );
 
     expect(css).toContain(".pulse-home .ev .art.art-has-poster");
-    expect(css).toContain("object-fit: cover;");
+    expect(css).toContain("height: auto;");
     expect(css).not.toContain(".art-poster-blur");
     expect(css).not.toContain(".art-blend");
 
     expect(pulseHomeSrc).toContain("art-has-poster");
     expect(pulseHomeSrc).toContain("kenya-flag-cover");
-    expect(pulseHomeSrc).toContain("object-fit:cover");
+    expect(pulseHomeSrc).toContain("width:100%;height:auto;display:block");
     expect(pulseHomeSrc).not.toContain("art-poster-blur");
     expect(pulseHomeSrc).not.toContain("art-blend");
 
     expect(eventCardSrc).toContain("kenya-flag-cover");
-    expect(eventCardSrc).toContain("object-cover");
+    expect(eventCardSrc).toContain("w-full h-auto block");
     expect(eventCardSrc).not.toContain("blur-[18px]");
     expect(eventCardSrc).not.toContain("object-contain");
   });
