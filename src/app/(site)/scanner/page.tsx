@@ -587,7 +587,8 @@ export default function GateScannerPage() {
               <input
                 ref={inputRef}
                 type="text"
-                placeholder="e.g. TKT-B4A19F"
+                required
+                placeholder="Ticket Code"
                 value={inputCode}
                 onChange={(e) => setInputCode(e.target.value)}
                 className="flex-1 min-w-0 px-4 py-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-lg font-mono text-[var(--ink)] tracking-wider"

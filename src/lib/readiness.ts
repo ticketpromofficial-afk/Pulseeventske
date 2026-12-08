@@ -2,6 +2,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getMpesaConfigStatus } from "@/lib/mpesa";
 import { EVENT_MEDIA_BUCKET } from "@/lib/storage";
 import { getAiProviderStatus, type AiProviderStatus } from "@/lib/ai";
+import { getEmailConfigDiagnostics } from "@/lib/notifications";
 
 export interface PlatformReadiness {
   database: "ok" | "unconfigured" | "error";
@@ -10,6 +11,8 @@ export interface PlatformReadiness {
   mpesa: ReturnType<typeof getMpesaConfigStatus>;
   smsConfigured: boolean;
   emailConfigured: boolean;
+  emailProvider: "resend" | "smtp" | "none";
+  emailWarning: string | null;
   cronSecretConfigured: boolean;
   ai: AiProviderStatus;
 }
@@ -61,12 +64,7 @@ export async function getPlatformReadiness(options?: {
       (process.env.AFRICASTALKING_USERNAME || process.env.AT_USERNAME) !== "sandbox"
   );
 
-  const emailConfigured = Boolean(
-    process.env.RESEND_API_KEY?.trim() ||
-      (process.env.SMTP_HOST?.trim() &&
-        process.env.SMTP_USER?.trim() &&
-        process.env.SMTP_PASS?.trim())
-  );
+  const emailDiag = getEmailConfigDiagnostics();
 
   const cronSecretConfigured = Boolean(process.env.CRON_SECRET?.trim());
 
@@ -76,7 +74,9 @@ export async function getPlatformReadiness(options?: {
     publishedEventsCount,
     mpesa: getMpesaConfigStatus(),
     smsConfigured,
-    emailConfigured,
+    emailConfigured: emailDiag.configured,
+    emailProvider: emailDiag.provider,
+    emailWarning: emailDiag.warning,
     cronSecretConfigured,
     ai: getAiProviderStatus(),
   };

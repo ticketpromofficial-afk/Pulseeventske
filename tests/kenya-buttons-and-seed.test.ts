@@ -83,6 +83,8 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
     expect(css).toContain(".btn.ghost");
     expect(css).toContain(".btn-secondary");
     expect(css).toContain(".kenya-flag-btn");
+    expect(css).toContain('button[type="submit"]');
+    expect(css).toContain(".pulse-pagination-btn");
     expect(css).toContain('.chip[aria-pressed="true"]');
     expect(css).toContain(".kenya-flag-selected");
     expect(css).toContain('.pulse-nav-links [data-nav-active="true"]');
@@ -117,5 +119,89 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
     expect(eventPageSrc).toContain("AggregateOffer");
     expect(eventPageSrc).toContain("OnlineEventAttendanceMode");
     expect(eventPageSrc).not.toContain("Tickets & Info | TicketProm");
+  });
+
+  test("event poster cards fill the entire flag-cover area cleanly without bottom blur", () => {
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/globals.css"),
+      "utf8"
+    );
+    const pulseHomeSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/PulseExactApp.tsx"),
+      "utf8"
+    );
+    const eventCardSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/events/EventCard.tsx"),
+      "utf8"
+    );
+
+    expect(css).toContain(".pulse-home .ev .art.art-has-poster");
+    expect(css).toContain("object-fit: cover;");
+    expect(css).not.toContain(".art-poster-blur");
+    expect(css).not.toContain(".art-blend");
+
+    expect(pulseHomeSrc).toContain("art-has-poster");
+    expect(pulseHomeSrc).toContain("kenya-flag-cover");
+    expect(pulseHomeSrc).toContain("object-fit:cover");
+    expect(pulseHomeSrc).not.toContain("art-poster-blur");
+    expect(pulseHomeSrc).not.toContain("art-blend");
+
+    expect(eventCardSrc).toContain("kenya-flag-cover");
+    expect(eventCardSrc).toContain("object-cover");
+    expect(eventCardSrc).not.toContain("blur-[18px]");
+    expect(eventCardSrc).not.toContain("object-contain");
+  });
+
+  test("footers use real colored social SVG icons, homepage caps at 5 events, and /events paginates 10 per page", () => {
+    const socialSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/ui/SocialIcons.tsx"),
+      "utf8"
+    );
+    const footerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/ui/Footer.tsx"),
+      "utf8"
+    );
+    const pulseHomeSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/PulseExactApp.tsx"),
+      "utf8"
+    );
+    const eventsSectionSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/events/EventsSection.tsx"),
+      "utf8"
+    );
+
+    expect(socialSrc).toContain("<svg");
+    expect(socialSrc).toContain("#25F4EE");
+    expect(socialSrc).toContain("#25D366");
+    expect(socialSrc).toContain("wa.me");
+    expect(footerSrc).toContain("SocialIcons");
+    expect(pulseHomeSrc).toContain("SocialIcons");
+    expect(pulseHomeSrc).toContain("list.slice(0, 5)");
+    expect(pulseHomeSrc).toContain("home-events-cta");
+    expect(eventsSectionSrc).toContain("const EVENTS_PER_PAGE = 10");
+    expect(eventsSectionSrc).toContain("Next Page");
+    expect(eventsSectionSrc).toContain("Previous");
+  });
+
+  test("admin overview & dashboard exclude synthetic ADM/SIM receipts and require verified reconciliation", () => {
+    const overviewSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/api/admin/overview/route.ts"),
+      "utf8"
+    );
+    const dashboardApiSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/api/dashboard/route.ts"),
+      "utf8"
+    );
+    const reconcileSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/api/admin/orders/[id]/route.ts"),
+      "utf8"
+    );
+
+    expect(overviewSrc).toContain("isSyntheticReceipt");
+    expect(overviewSrc).toContain("sponsorshipRevenueKes");
+    expect(dashboardApiSrc).toContain("isSyntheticReceipt");
+    expect(dashboardApiSrc).toContain("grossByEvent");
+    expect(reconcileSrc).toContain("querySTKPush");
+    expect(reconcileSrc).not.toContain("`ADM${Date.now()");
   });
 });

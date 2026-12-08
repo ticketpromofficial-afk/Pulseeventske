@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
-import { Sparkles, X } from "lucide-react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { Sparkles, X, ChevronLeft, ChevronRight } from "lucide-react";
 import EventCard, {
   readSavedEventIds,
   toggleSavedEventId,
@@ -16,6 +16,7 @@ import {
 } from "@/lib/events-data";
 
 const CATEGORIES = ["All", ...Object.keys(EVENT_CATEGORIES)];
+const EVENTS_PER_PAGE = 10;
 const DATE_WINDOWS: { id: DateWindow; label: string }[] = [
   { id: "all", label: "Any Date" },
   { id: "today", label: "Today" },
@@ -46,6 +47,8 @@ export default function EventsSection({
   const [aiMatchReasons, setAiMatchReasons] = useState<Record<string, string>>({});
   const [aiSummary, setAiSummary] = useState<string>("");
   const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [page, setPage] = useState(1);
+  const sectionRef = useRef<HTMLElement>(null);
   const [events, setEvents] = useState<PublicEvent[]>(
     dataSource === "supabase"
       ? initialEvents ?? []
@@ -59,6 +62,12 @@ export default function EventsSection({
 
   useEffect(() => {
     setSavedIds(readSavedEventIds());
+    if (typeof window !== "undefined") {
+      const p = Number(new URLSearchParams(window.location.search).get("page") || 1);
+      if (Number.isFinite(p) && p >= 1) {
+        setPage(Math.floor(p));
+      }
+    }
     if (dataSource === "supabase" || (initialEvents && initialEvents.length > 0)) return;
     fetch("/api/events")
       .then((res) => res.json())
@@ -178,8 +187,35 @@ export default function EventsSection({
       });
   }, [events, activeCat, county, dateWindow, search, sortMode, quickFilter, savedIds, aiMatchOrder]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / EVENTS_PER_PAGE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedEvents = useMemo(() => {
+    const start = (safePage - 1) * EVENTS_PER_PAGE;
+    return filtered.slice(start, start + EVENTS_PER_PAGE);
+  }, [filtered, safePage]);
+
+  const goToPage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    setPage(clamped);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (clamped <= 1) {
+        url.searchParams.delete("page");
+      } else {
+        url.searchParams.set("page", String(clamped));
+      }
+      window.history.replaceState({}, "", url.toString());
+    }
+    sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  // Reset to page 1 whenever filters change
+  useEffect(() => {
+    setPage(1);
+  }, [activeCat, county, dateWindow, search, sortMode, quickFilter, aiMatchOrder]);
+
   return (
-    <section id="events" className="section">
+    <section ref={sectionRef} id="events" className="section">
       <h2
         className="text-3xl md:text-4xl font-extrabold text-center mb-2"
         style={{ fontFamily: "'JetBrains Mono', monospace" }}
@@ -315,7 +351,7 @@ export default function EventsSection({
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 md:gap-6">
-          {filtered.map((ev) => (
+          {paginatedEvents.map((ev) => (
             <div key={ev.id} className="space-y-1.5">
               {aiMatchReasons[ev.id] && (
                 <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--b)] px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
@@ -329,6 +365,49 @@ export default function EventsSection({
               />
             </div>
           ))}
+        </div>
+      )}
+
+      {!loading && filtered.length > EVENTS_PER_PAGE && (
+        <div className="mt-10 flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-[var(--line)]">
+          <div className="text-xs font-medium text-[var(--mute)]">
+            Showing {(safePage - 1) * EVENTS_PER_PAGE + 1}–
+            {Math.min(safePage * EVENTS_PER_PAGE, filtered.length)} of{" "}
+            {filtered.length} events
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => goToPage(safePage - 1)}
+              className="btn-secondary pulse-pagination-btn !min-h-[38px] !py-1.5 !px-3.5 text-xs"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              Previous
+            </button>
+            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pNum) => (
+              <button
+                key={pNum}
+                type="button"
+                aria-current={pNum === safePage ? "page" : undefined}
+                onClick={() => goToPage(pNum)}
+                className={`btn pulse-pagination-btn !min-h-[38px] !min-w-[38px] !py-1.5 !px-3 text-xs ${
+                  pNum === safePage ? "kenya-flag-selected ring-2 ring-white/40" : "opacity-85"
+                }`}
+              >
+                {pNum}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => goToPage(safePage + 1)}
+              className="btn-primary pulse-pagination-btn !min-h-[38px] !py-1.5 !px-3.5 text-xs"
+            >
+              Next Page
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 

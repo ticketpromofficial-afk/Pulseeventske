@@ -85,27 +85,68 @@ export default function AdminAuditTab({
           </div>
         </div>
       )}
-      <div className="flex gap-2">
-        <button
-          type="button"
-          aria-pressed={view === "audit"}
-          onClick={() => setView("audit")}
-          className={`chip !text-xs !py-1.5 !px-4 ${
-            view === "audit" ? "on" : ""
-          }`}
-        >
-          Audit Log ({auditLogs.length})
-        </button>
-        <button
-          type="button"
-          aria-pressed={view === "scans"}
-          onClick={() => setView("scans")}
-          className={`chip !text-xs !py-1.5 !px-4 ${
-            view === "scans" ? "on" : ""
-          }`}
-        >
-          Gate Scans ({ticketScans.length})
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-2">
+          <button
+            type="button"
+            aria-pressed={view === "audit"}
+            onClick={() => setView("audit")}
+            className={`chip !text-xs !py-1.5 !px-4 ${
+              view === "audit" ? "on" : ""
+            }`}
+          >
+            Audit Log ({auditLogs.length})
+          </button>
+          <button
+            type="button"
+            aria-pressed={view === "scans"}
+            onClick={() => setView("scans")}
+            className={`chip !text-xs !py-1.5 !px-4 ${
+              view === "scans" ? "on" : ""
+            }`}
+          >
+            Gate Scans ({ticketScans.length})
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const target = view === "scans" ? "scans" : "audit";
+              if (!confirm(`Delete ${target === "scans" ? "gate scan" : "audit"} logs older than 30 days?`)) {
+                return;
+              }
+              const res = await fetch(`/api/admin/audit?table=${target}&mode=older_than_30d`, {
+                method: "DELETE",
+              });
+              if (res.ok) {
+                window.location.reload();
+              }
+            }}
+            className="btn ghost !min-h-0 !py-1.5 !px-3 !text-xs"
+          >
+            Prune &gt;30d Logs
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const target = view === "scans" ? "scans" : "audit";
+              if (!confirm(`Clear ALL ${target === "scans" ? "gate scan logs" : "audit logs"}?`)) {
+                return;
+              }
+              const res = await fetch(`/api/admin/audit?table=${target}&mode=all`, {
+                method: "DELETE",
+              });
+              if (res.ok) {
+                window.location.reload();
+              }
+            }}
+            className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
+          >
+            Clear {view === "scans" ? "Gate Scans" : "Audit Logs"}
+          </button>
+        </div>
       </div>
 
       {view === "audit" ? (
@@ -118,6 +159,7 @@ export default function AdminAuditTab({
                 <th className="py-2.5 px-3">Action</th>
                 <th className="py-2.5 px-3">Target</th>
                 <th className="py-2.5 px-3">Details</th>
+                <th className="py-2.5 px-3">Delete</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--line)]/50">
@@ -133,6 +175,20 @@ export default function AdminAuditTab({
                   </td>
                   <td className="py-2.5 px-3 font-mono text-[10px] text-[var(--mute)] max-w-xs truncate">
                     {JSON.stringify(l.metadata || {})}
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await fetch(`/api/admin/audit?table=audit&id=${encodeURIComponent(String(l.id))}`, {
+                          method: "DELETE",
+                        });
+                        if (res.ok) window.location.reload();
+                      }}
+                      className="btn ghost !min-h-0 !py-1 !px-2 !text-[10px]"
+                    >
+                      Delete
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -152,6 +208,7 @@ export default function AdminAuditTab({
                 <th className="py-2.5 px-3">Event</th>
                 <th className="py-2.5 px-3">Gate</th>
                 <th className="py-2.5 px-3">Result</th>
+                <th className="py-2.5 px-3">Delete</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--line)]/50">
@@ -171,6 +228,20 @@ export default function AdminAuditTab({
                     )}
                   </td>
                   <td className="py-2.5 px-3 uppercase font-bold">{s.result}</td>
+                  <td className="py-2.5 px-3">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await fetch(`/api/admin/audit?table=scans&id=${encodeURIComponent(String(s.id))}`, {
+                          method: "DELETE",
+                        });
+                        if (res.ok) window.location.reload();
+                      }}
+                      className="btn ghost !min-h-0 !py-1 !px-2 !text-[10px]"
+                    >
+                      Delete
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

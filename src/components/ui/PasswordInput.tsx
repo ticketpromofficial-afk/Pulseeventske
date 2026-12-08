@@ -20,6 +20,7 @@ export default function PasswordInput({
       />
       <button
         type="button"
+        data-plain-btn="true"
         onClick={() => setVisible((v) => !v)}
         aria-label={visible ? "Hide password" : "Show password"}
         title={visible ? "Hide password" : "Show password"}

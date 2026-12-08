@@ -5,12 +5,13 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import QRCode from "qrcode";
-import { Printer, Download, Copy, Check, Share2, Calendar, ArrowRightLeft, MapPin } from "lucide-react";
+import { Printer, Download, Copy, Check, Share2, Calendar, ArrowRightLeft, MapPin, Gift } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import Footer from "@/components/ui/Footer";
 import BackButton from "@/components/ui/BackButton";
 import { formatKES } from "@/lib/format";
 import { downloadTicketPdf } from "@/lib/pdf-ticket";
+import { validateEmail, validatePersonName, validatePhone } from "@/lib/form-validation";
 
 interface TicketProps {
   params: Promise<{ code: string }>;
@@ -25,6 +26,9 @@ interface TicketDetails {
   mpesaReceipt?: string;
   tierName: string;
   priceKes: number;
+  isGift?: boolean;
+  giftedByName?: string | null;
+  giftMessage?: string | null;
   event?: {
     id: string;
     slug: string;
@@ -48,10 +52,15 @@ function TicketPassContent({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
-  // Transfer Pass modal state
+  // Transfer / Gift Pass modal state
   const [showTransfer, setShowTransfer] = useState(false);
   const [fromPhone, setFromPhone] = useState("");
   const [toPhone, setToPhone] = useState("");
+  const [isGiftTransfer, setIsGiftTransfer] = useState(true);
+  const [giftedByName, setGiftedByName] = useState("");
+  const [recipientName, setRecipientName] = useState("");
+  const [recipientEmail, setRecipientEmail] = useState("");
+  const [giftMessage, setGiftMessage] = useState("");
   const [transferring, setTransferring] = useState(false);
   const [transferMsg, setTransferMsg] = useState("");
   const [transferredNewCode, setTransferredNewCode] = useState("");
@@ -146,6 +155,36 @@ function TicketPassContent({ code }: { code: string }) {
 
   const handleTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
+    const fromPhoneCheck = validatePhone(fromPhone, { required: true });
+    if (!fromPhoneCheck.valid || !fromPhoneCheck.normalized) {
+      setTransferMsg(fromPhoneCheck.error || "Enter your valid Kenyan phone number.");
+      return;
+    }
+    const toPhoneCheck = validatePhone(toPhone, { required: true });
+    if (!toPhoneCheck.valid || !toPhoneCheck.normalized) {
+      setTransferMsg(toPhoneCheck.error || "Enter a valid recipient Kenyan phone number.");
+      return;
+    }
+    if (isGiftTransfer) {
+      const fromNameCheck = validatePersonName(giftedByName, { required: false, label: "Your Name" });
+      if (!fromNameCheck.valid) {
+        setTransferMsg(fromNameCheck.error || "Enter a valid name.");
+        return;
+      }
+      const toNameCheck = validatePersonName(recipientName, {
+        required: true,
+        label: "Recipient Name",
+      });
+      if (!toNameCheck.valid) {
+        setTransferMsg(toNameCheck.error || "Enter the recipient's full name.");
+        return;
+      }
+      const toEmailCheck = validateEmail(recipientEmail, { required: false });
+      if (!toEmailCheck.valid) {
+        setTransferMsg(toEmailCheck.error || "Enter a valid recipient email.");
+        return;
+      }
+    }
     setTransferring(true);
     setTransferMsg("");
     try {
@@ -154,7 +193,15 @@ function TicketPassContent({ code }: { code: string }) {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fromPhone, toPhone }),
+          body: JSON.stringify({
+            fromPhone: fromPhoneCheck.normalized,
+            toPhone: toPhoneCheck.normalized,
+            isGift: isGiftTransfer,
+            giftedByName: isGiftTransfer ? giftedByName.trim() || undefined : undefined,
+            recipientName: isGiftTransfer ? recipientName.trim() : undefined,
+            recipientEmail: isGiftTransfer ? recipientEmail.trim() || undefined : undefined,
+            giftMessage: isGiftTransfer ? giftMessage.trim() || undefined : undefined,
+          }),
         }
       );
       const data = await res.json();
@@ -247,6 +294,21 @@ function TicketPassContent({ code }: { code: string }) {
               </div>
 
               <div className="p-6 space-y-6 bg-[var(--card)]">
+                {ticket.isGift && (
+                  <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1">
+                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-300">
+                      <Gift className="w-4 h-4 shrink-0" />
+                      <span>
+                        Gift Pass{ticket.giftedByName ? ` from ${ticket.giftedByName}` : ""}
+                      </span>
+                    </div>
+                    {ticket.giftMessage && (
+                      <p className="text-xs italic text-[var(--ink)] m-0">
+                        “{ticket.giftMessage}”
+                      </p>
+                    )}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-4 text-xs">
                   <div>
                     <span className="text-[var(--mute)] uppercase tracking-wider block text-[10px] mb-1">
@@ -361,7 +423,7 @@ function TicketPassContent({ code }: { code: string }) {
                     className="btn-primary w-full text-xs justify-center no-print"
                   >
                     <ArrowRightLeft className="w-3.5 h-3.5" />
-                    Transfer Pass to a Friend
+                    Gift or Transfer Pass
                   </button>
                 )}
 
@@ -377,18 +439,29 @@ function TicketPassContent({ code }: { code: string }) {
       <Footer />
 
       {showTransfer && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 no-print overflow-y-auto">
           <div className="panel p-6 max-w-md w-full space-y-4">
-            <h3 className="text-lg font-extrabold" style={{ fontFamily: "Syne" }}>
-              Transfer Ticket Pass
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-lg font-extrabold" style={{ fontFamily: "Syne" }}>
+                {isGiftTransfer ? "Gift Ticket Pass" : "Transfer Ticket Pass"}
+              </h3>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isGiftTransfer}
+                  onChange={(e) => setIsGiftTransfer(e.target.checked)}
+                  className="!w-4 !h-4 accent-[#006b3f]"
+                />
+                Gift mode
+              </label>
+            </div>
             <p className="text-xs text-[var(--mute)]">
-              Transferring voids <b className="font-mono">{cleanCode}</b> and issues a new QR pass to the recipient’s Kenyan phone number.
+              Voids <b className="font-mono">{cleanCode}</b> and sends a fresh QR pass to the recipient’s Kenyan phone number.
             </p>
             <form onSubmit={handleTransfer} className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                  Your Current Phone Number
+                  Phone
                 </label>
                 <input
                   type="tel"
@@ -400,16 +473,48 @@ function TicketPassContent({ code }: { code: string }) {
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                  Recipient Phone Number
+                  Recipient Phone
                 </label>
                 <input
                   type="tel"
                   required
-                  placeholder="Phone"
+                  placeholder="Recipient Phone"
                   value={toPhone}
                   onChange={(e) => setToPhone(e.target.value)}
                 />
               </div>
+              {isGiftTransfer && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      placeholder="Full Name (optional)"
+                      value={giftedByName}
+                      onChange={(e) => setGiftedByName(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      required={isGiftTransfer}
+                      placeholder="Recipient Name"
+                      value={recipientName}
+                      onChange={(e) => setRecipientName(e.target.value)}
+                    />
+                  </div>
+                  <input
+                    type="email"
+                    placeholder="Recipient Email (optional)"
+                    value={recipientEmail}
+                    onChange={(e) => setRecipientEmail(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    maxLength={320}
+                    placeholder="Personal gift note (optional)"
+                    value={giftMessage}
+                    onChange={(e) => setGiftMessage(e.target.value)}
+                  />
+                </>
+              )}
               {transferMsg && (
                 <p className="text-xs font-medium text-[var(--b)]">{transferMsg}</p>
               )}

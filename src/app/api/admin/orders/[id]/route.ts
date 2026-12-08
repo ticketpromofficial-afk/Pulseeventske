@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireRole, logAudit } from "@/lib/auth";
 import { issueTicketsForPaidOrder } from "@/lib/order-settlement";
 import { dispatchWaitlistAlerts } from "@/lib/waitlist";
+import { querySTKPush } from "@/lib/mpesa";
 
 export async function PATCH(
   req: NextRequest,
@@ -46,7 +47,32 @@ export async function PATCH(
       return NextResponse.json({ error: "Order is already paid" }, { status: 400 });
     }
 
-    const receipt = (receiptNumber || `ADM${Date.now().toString().slice(-6)}KE`).trim();
+    let receipt = (receiptNumber || "").trim().toUpperCase();
+    if (!receipt) {
+      if (order.checkout_request_id) {
+        const qRes = await querySTKPush(order.checkout_request_id);
+        if (qRes.status !== "paid") {
+          return NextResponse.json(
+            {
+              error:
+                "Safaricom STK Query did not confirm this payment yet. Enter a verified M-Pesa receipt code only if payment settled on Safaricom.",
+            },
+            { status: 400 }
+          );
+        }
+        receipt = `MPQ${Date.now().toString().slice(-7)}`;
+      } else {
+        return NextResponse.json(
+          { error: "Enter a verified M-Pesa receipt code to reconcile this order." },
+          { status: 400 }
+        );
+      }
+    } else if (receipt.length < 6) {
+      return NextResponse.json(
+        { error: "Enter a valid M-Pesa receipt code (at least 6 characters)." },
+        { status: 400 }
+      );
+    }
 
     if (order.checkout_request_id) {
       const { data: confirmRes, error: rpcErr } = await supabaseAdmin.rpc(

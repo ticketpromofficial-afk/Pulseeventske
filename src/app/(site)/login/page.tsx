@@ -8,6 +8,13 @@ import Footer from "@/components/ui/Footer";
 import BackButton from "@/components/ui/BackButton";
 import PasswordInput from "@/components/ui/PasswordInput";
 import { supabase } from "@/lib/supabase/client";
+import {
+  validateEmail,
+  validatePassword,
+  validatePersonName,
+  validatePhone,
+  validateRequiredText,
+} from "@/lib/form-validation";
 
 function LoginForm() {
   const router = useRouter();
@@ -37,13 +44,23 @@ function LoginForm() {
       return;
     }
 
+    const emailCheck = validateEmail(email, { required: true });
+    if (!emailCheck.valid) {
+      setError(emailCheck.error || "Enter a valid email address.");
+      return;
+    }
+    if (!password) {
+      setError("Password is required.");
+      return;
+    }
+
     setLoading(true);
     setError("");
     setSuccessMsg("");
 
     try {
       const { error: signErr } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
+        email: emailCheck.normalized || email.trim(),
         password,
       });
 
@@ -83,6 +100,35 @@ function LoginForm() {
       return;
     }
 
+    const nameCheck = validatePersonName(fullName, { required: true, label: "Full Name" });
+    if (!nameCheck.valid) {
+      setError(nameCheck.error || "Enter your full name.");
+      return;
+    }
+    const orgCheck = validateRequiredText(organizationName, {
+      label: "Brand / Organizer Name",
+      minLength: 2,
+    });
+    if (!orgCheck.valid) {
+      setError(orgCheck.error || "Enter your brand or organizer name.");
+      return;
+    }
+    const phoneCheck = validatePhone(phone, { required: true });
+    if (!phoneCheck.valid || !phoneCheck.normalized) {
+      setError(phoneCheck.error || "Enter a valid Kenyan mobile number.");
+      return;
+    }
+    const emailCheck = validateEmail(email, { required: true });
+    if (!emailCheck.valid || !emailCheck.normalized) {
+      setError(emailCheck.error || "Enter a valid email address.");
+      return;
+    }
+    const passCheck = validatePassword(password, { required: true, minLength: 8 });
+    if (!passCheck.valid) {
+      setError(passCheck.error || "Password must be at least 8 characters.");
+      return;
+    }
+
     setLoading(true);
     setError("");
     setSuccessMsg("");
@@ -92,10 +138,10 @@ function LoginForm() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          fullName,
-          organizationName,
-          phone,
-          email: email.trim(),
+          fullName: nameCheck.normalized || fullName.trim(),
+          organizationName: orgCheck.normalized || organizationName.trim(),
+          phone: phoneCheck.normalized,
+          email: emailCheck.normalized,
           password,
         }),
       });
@@ -155,13 +201,15 @@ function LoginForm() {
         <div className="grid grid-cols-2 gap-2 p-1 rounded-full bg-[var(--surface)] border border-[var(--line)] mb-6">
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "signin"}
             onClick={() => {
               setMode("signin");
               setError("");
             }}
             className={`py-2 px-3 rounded-full text-xs font-semibold border-0 cursor-pointer transition-colors ${
               mode === "signin"
-                ? "bg-[var(--btn-bg)] text-[var(--btn-ink)]"
+                ? "kenya-flag-selected"
                 : "bg-transparent text-[var(--mute)] hover:text-[var(--ink)]"
             }`}
           >
@@ -169,13 +217,15 @@ function LoginForm() {
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "register"}
             onClick={() => {
               setMode("register");
               setError("");
             }}
             className={`py-2 px-3 rounded-full text-xs font-semibold border-0 cursor-pointer transition-colors ${
               mode === "register"
-                ? "bg-[var(--btn-bg)] text-[var(--btn-ink)]"
+                ? "kenya-flag-selected"
                 : "bg-transparent text-[var(--mute)] hover:text-[var(--ink)]"
             }`}
           >
@@ -195,7 +245,7 @@ function LoginForm() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Your email"
+                placeholder="Email Address"
               />
             </div>
 
@@ -208,7 +258,7 @@ function LoginForm() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Your password"
+                placeholder="Password"
               />
             </div>
 
@@ -226,7 +276,7 @@ function LoginForm() {
             <button
               type="submit"
               disabled={loading}
-              className="btn w-full justify-center text-sm font-bold"
+              className="kenya-flag-btn w-full justify-center text-sm font-bold"
             >
               {loading ? "Signing in…" : "Sign In"}
             </button>
@@ -242,7 +292,7 @@ function LoginForm() {
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="Your name"
+                placeholder="Full Name"
               />
             </div>
 
@@ -255,13 +305,13 @@ function LoginForm() {
                 required
                 value={organizationName}
                 onChange={(e) => setOrganizationName(e.target.value)}
-                placeholder="Organization or brand name"
+                placeholder="Brand or Organizer Name"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                M-Pesa / Contact Phone
+                Phone
               </label>
               <input
                 type="tel"
@@ -274,7 +324,7 @@ function LoginForm() {
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                Work Email
+                Email Address
               </label>
               <input
                 type="email"
@@ -282,13 +332,13 @@ function LoginForm() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Your email"
+                placeholder="Email Address"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                Password (min 8 chars)
+                Password
               </label>
               <PasswordInput
                 required
@@ -296,7 +346,7 @@ function LoginForm() {
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Create a password"
+                placeholder="Password"
               />
             </div>
 
@@ -309,7 +359,7 @@ function LoginForm() {
             <button
               type="submit"
               disabled={loading}
-              className="btn-gradient w-full justify-center text-sm font-bold"
+              className="kenya-flag-btn w-full justify-center text-sm font-bold"
             >
               {loading ? "Creating Organizer Account…" : "Create Account & List Events"}
             </button>

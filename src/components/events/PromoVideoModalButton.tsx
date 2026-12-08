@@ -7,10 +7,12 @@ import type { PromoVideoSource } from "@/lib/promo-video";
 export default function PromoVideoModalButton({
   eventTitle,
   promoVideo,
+  posterUrl,
   label = "Prom Video",
 }: {
   eventTitle: string;
-  promoVideo: PromoVideoSource;
+  promoVideo: PromoVideoSource | null;
+  posterUrl?: string | null;
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -24,13 +26,13 @@ export default function PromoVideoModalButton({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
-  if (promoVideo.kind === "link") {
+  if (promoVideo?.kind === "link") {
     return (
       <a
         href={promoVideo.href}
         target="_blank"
         rel="noopener noreferrer"
-        className="btn-gradient !py-2 !px-4 !min-h-0 text-xs"
+        className="btn-gradient !py-2 !px-4 !min-h-0 !rounded-full text-xs"
       >
         <Video className="w-3.5 h-3.5" />
         <span>{label}</span>
@@ -44,7 +46,7 @@ export default function PromoVideoModalButton({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="btn-gradient !py-2 !px-4 !min-h-0 text-xs"
+        className="kenya-flag-btn !py-2 !px-4 !min-h-0 !rounded-full text-xs"
       >
         <Video className="w-3.5 h-3.5" />
         <span>{label}</span>
@@ -82,7 +84,7 @@ export default function PromoVideoModalButton({
               </button>
             </div>
 
-            {promoVideo.kind === "iframe" ? (
+            {promoVideo?.kind === "iframe" ? (
               <div className="aspect-video w-full overflow-hidden rounded-2xl border border-[var(--line)] bg-black">
                 <iframe
                   src={promoVideo.embedUrl}
@@ -92,7 +94,7 @@ export default function PromoVideoModalButton({
                   allowFullScreen
                 />
               </div>
-            ) : (
+            ) : promoVideo?.kind === "video" ? (
               <video
                 controls
                 autoPlay
@@ -101,6 +103,32 @@ export default function PromoVideoModalButton({
                 src={promoVideo.srcUrl}
                 className="w-full aspect-video rounded-2xl border border-[var(--line)] bg-black"
               />
+            ) : (
+              <div
+                className="aspect-video w-full overflow-hidden rounded-2xl border border-[var(--line)] bg-[#0b0d0c] flex flex-col items-center justify-center p-6 text-center text-white relative"
+                style={
+                  posterUrl
+                    ? {
+                        backgroundImage: `linear-gradient(rgba(11,13,12,0.72), rgba(11,13,12,0.86)), url(${posterUrl})`,
+                        backgroundSize: "cover",
+                        backgroundPosition: "center",
+                      }
+                    : undefined
+                }
+              >
+                <div className="w-12 h-12 rounded-full bg-white/10 border border-white/25 flex items-center justify-center mb-3">
+                  <Video className="w-5 h-5 text-white" />
+                </div>
+                <p
+                  className="text-sm sm:text-base font-bold m-0 mb-1"
+                  style={{ fontFamily: "'JetBrains Mono', monospace" }}
+                >
+                  Promo Video Coming Soon
+                </p>
+                <p className="text-xs text-white/75 max-w-sm m-0">
+                  No video reel has been uploaded for {eventTitle} yet. Check back soon or explore tickets below.
+                </p>
+              </div>
             )}
           </div>
         </div>

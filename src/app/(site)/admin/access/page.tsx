@@ -152,6 +152,8 @@ export default function AdminAccessPage() {
           <div className="grid grid-cols-2 gap-2 p-1 rounded-full bg-[var(--surface)] border border-[var(--line)] mb-5">
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === "signin"}
               onClick={() => {
                 setMode("signin");
                 setError("");
@@ -159,7 +161,7 @@ export default function AdminAccessPage() {
               }}
               className={`py-2 px-3 rounded-full text-xs font-semibold border-0 cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
                 mode === "signin"
-                  ? "bg-[var(--btn-bg)] text-[var(--btn-ink)]"
+                  ? "kenya-flag-selected"
                   : "bg-transparent text-[var(--mute)] hover:text-[var(--ink)]"
               }`}
             >
@@ -168,6 +170,8 @@ export default function AdminAccessPage() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === "register"}
               onClick={() => {
                 setMode("register");
                 setError("");
@@ -175,7 +179,7 @@ export default function AdminAccessPage() {
               }}
               className={`py-2 px-3 rounded-full text-xs font-semibold border-0 cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
                 mode === "register"
-                  ? "bg-[var(--btn-bg)] text-[var(--btn-ink)]"
+                  ? "kenya-flag-selected"
                   : "bg-transparent text-[var(--mute)] hover:text-[var(--ink)]"
               }`}
             >
@@ -210,13 +214,13 @@ export default function AdminAccessPage() {
                 <>
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1.5">
-                      Admin Email
+                      Email Address
                     </label>
                     <input
                       type="email"
                       required
                       autoComplete="email"
-                      placeholder="Your email"
+                      placeholder="Email Address"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                     />
@@ -229,7 +233,7 @@ export default function AdminAccessPage() {
                     <PasswordInput
                       required
                       autoComplete="current-password"
-                      placeholder="Your password"
+                      placeholder="Password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                     />
@@ -270,7 +274,7 @@ export default function AdminAccessPage() {
                 <input
                   type="text"
                   required
-                  placeholder="Your name"
+                  placeholder="Full Name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                 />
@@ -278,13 +282,13 @@ export default function AdminAccessPage() {
 
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                  Admin Email
+                  Email Address
                 </label>
                 <input
                   type="email"
                   required
                   autoComplete="email"
-                  placeholder="Your email"
+                  placeholder="Email Address"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
@@ -292,13 +296,13 @@ export default function AdminAccessPage() {
 
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                  Password (min 8 chars)
+                  Password
                 </label>
                 <PasswordInput
                   required
                   minLength={8}
                   autoComplete="new-password"
-                  placeholder="Create a password"
+                  placeholder="Password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />

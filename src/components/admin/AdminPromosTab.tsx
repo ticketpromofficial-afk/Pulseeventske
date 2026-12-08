@@ -142,15 +142,36 @@ export default function AdminPromosTab({
                   {p.ends_at ? new Date(p.ends_at).toLocaleDateString("en-KE") : "—"}
                 </td>
                 <td className="py-3 px-3">
-                  {p.status === "active" && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {p.status === "active" && (
+                      <button
+                        type="button"
+                        onClick={() => handleRevoke(p.id, p.event_id)}
+                        className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
+                      >
+                        Revoke
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => handleRevoke(p.id, p.event_id)}
-                      className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
+                      onClick={async () => {
+                        if (!confirm(`Delete ${p.package} promotion record?`)) return;
+                        const res = await fetch(
+                          `/api/admin/promotions?id=${encodeURIComponent(p.id)}`,
+                          { method: "DELETE" }
+                        );
+                        if (res.ok) {
+                          notify("Promotion deleted.");
+                          await onRefresh();
+                        } else {
+                          notify("Failed to delete promotion.");
+                        }
+                      }}
+                      className="btn ghost !min-h-0 !py-1 !px-2.5 !text-[10px]"
                     >
-                      Revoke
+                      Delete
                     </button>
-                  )}
+                  </div>
                 </td>
               </tr>
             ))}

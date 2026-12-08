@@ -34,6 +34,8 @@ export interface OverviewData {
     grossRevenueKes: number;
     ticketRevenueKes: number;
     promoRevenueKes: number;
+    sponsorshipRevenueKes?: number;
+    resaleRevenueKes?: number;
     totalTicketsIssued: number;
     checkedInCount: number;
     validCount: number;
@@ -86,6 +88,8 @@ export interface OverviewData {
     };
     smsConfigured: boolean;
     emailConfigured: boolean;
+    emailProvider?: "resend" | "smtp" | "none";
+    emailWarning?: string | null;
     cronSecretConfigured: boolean;
     ai?: {
       provider: string;
@@ -112,6 +116,7 @@ export default function AdminOverviewTab({
   const [aiLoading, setAiLoading] = useState(false);
   const [testEmailSending, setTestEmailSending] = useState(false);
   const [testEmailStatus, setTestEmailStatus] = useState("");
+  const [testEmailFailed, setTestEmailFailed] = useState(false);
   const [testAiLoading, setTestAiLoading] = useState(false);
   const [testAiStatus, setTestAiStatus] = useState("");
 
@@ -164,6 +169,7 @@ export default function AdminOverviewTab({
   const handleSendTestEmail = async () => {
     setTestEmailSending(true);
     setTestEmailStatus("");
+    setTestEmailFailed(false);
     try {
       const res = await fetch("/api/admin/email-test", {
         method: "POST",
@@ -172,13 +178,16 @@ export default function AdminOverviewTab({
       });
       const json = await res.json();
       if (res.ok) {
+        setTestEmailFailed(false);
         setTestEmailStatus(
           `Test confirmation sent via ${json.provider} to ${json.recipient}${json.simulated ? " (simulated)" : ""}.`
         );
       } else {
+        setTestEmailFailed(true);
         setTestEmailStatus(json.error || "Email test failed.");
       }
     } catch {
+      setTestEmailFailed(true);
       setTestEmailStatus("Network error running email test.");
     } finally {
       setTestEmailSending(false);
@@ -216,6 +225,10 @@ export default function AdminOverviewTab({
           </div>
           <div className="text-xs text-[var(--mute)] mt-1">
             Tickets: {formatKES(kpis.ticketRevenueKes)} • Promos: {formatKES(kpis.promoRevenueKes)}
+            {(kpis.sponsorshipRevenueKes || 0) > 0 &&
+              ` • Sponsors: ${formatKES(kpis.sponsorshipRevenueKes!)}`}
+            {(kpis.resaleRevenueKes || 0) > 0 &&
+              ` • Resale: ${formatKES(kpis.resaleRevenueKes!)}`}
           </div>
         </div>
 
@@ -314,8 +327,19 @@ export default function AdminOverviewTab({
             </div>
           </div>
           {testEmailStatus && (
-            <div className="mb-3 px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--line)] text-xs text-emerald-300">
+            <div
+              className={`mb-3 px-3 py-2 rounded-lg border text-xs ${
+                testEmailFailed
+                  ? "bg-amber-500/10 border-amber-500/40 text-amber-200"
+                  : "bg-[var(--bg)] border-[var(--line)] text-emerald-300"
+              }`}
+            >
               {testEmailStatus}
+            </div>
+          )}
+          {readiness.emailWarning && !testEmailStatus && (
+            <div className="mb-3 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200">
+              {readiness.emailWarning}
             </div>
           )}
           {testAiStatus && (
@@ -352,15 +376,19 @@ export default function AdminOverviewTab({
               },
               {
                 label: "Email & Cron",
-                ok: readiness.emailConfigured && readiness.cronSecretConfigured,
-                detail:
-                  readiness.emailConfigured && readiness.cronSecretConfigured
-                    ? "Configured"
-                    : !readiness.emailConfigured && !readiness.cronSecretConfigured
+                ok:
+                  readiness.emailConfigured &&
+                  !readiness.emailWarning &&
+                  readiness.cronSecretConfigured,
+                detail: readiness.emailWarning
+                  ? readiness.emailConfigured
+                    ? "Sender Blocked"
+                    : !readiness.cronSecretConfigured
                     ? "Simulated / No Cron"
-                    : !readiness.emailConfigured
-                    ? "Email Simulated"
-                    : "No CRON_SECRET",
+                    : "Email Simulated"
+                  : readiness.cronSecretConfigured
+                  ? `Live (${(readiness.emailProvider || "email").toUpperCase()})`
+                  : "No CRON_SECRET",
               },
               {
                 label: "AI Engine",

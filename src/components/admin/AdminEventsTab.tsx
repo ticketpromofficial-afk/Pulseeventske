@@ -95,29 +95,14 @@ export default function AdminEventsTab({
   const [uploading, setUploading] = useState(false);
   const [uploadingBgVideo, setUploadingBgVideo] = useState(false);
   const [aiDrafting, setAiDrafting] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState("");
   const [aiPromoCaption, setAiPromoCaption] = useState("");
-  const [seeding30, setSeeding30] = useState(false);
-
-  const handleSeed30Events = async () => {
-    setSeeding30(true);
-    try {
-      const res = await fetch("/api/admin/seed-events", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to seed events");
-      notify(
-        `Seeded ${data.seededEventsCount} Kenya events (${data.insertedTiersCount} new tiers).`
-      );
-      await onRefresh();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Seed failed");
-    } finally {
-      setSeeding30(false);
-    }
-  };
 
   const handleAiCopilot = async () => {
-    if (!editing || !(editing.title || "").trim()) {
-      notify("Enter an Event Title first so AI can draft copy & tiers.");
+    const promptVal = aiPrompt.trim();
+    const titleVal = (editing?.title || "").trim();
+    if (!editing || (promptVal.length < 3 && titleVal.length < 3)) {
+      notify("Describe your event in the AI prompt box or enter an Event Title first.");
       return;
     }
     setAiDrafting(true);
@@ -126,14 +111,15 @@ export default function AdminEventsTab({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: editing.title,
-          category: editing.category,
-          county: editing.county,
-          venue: editing.venue,
-          startsAt: editing.starts_at,
+          prompt: promptVal || undefined,
+          title: titleVal || undefined,
+          category: editing.id ? editing.category : undefined,
+          county: editing.id ? editing.county : undefined,
+          venue: editing.venue || undefined,
+          startsAt: editing.id ? editing.starts_at : undefined,
           eventFormat: editing.event_format,
           notes: editing.description || undefined,
-          priceHintKes: editing.tiers?.[0]?.price_kes,
+          priceHintKes: editing.id ? editing.tiers?.[0]?.price_kes : undefined,
         }),
       });
       const json = await res.json();
@@ -147,6 +133,15 @@ export default function AdminEventsTab({
         prev
           ? {
               ...prev,
+              title: prev.title?.trim() ? prev.title : d.title || prev.title,
+              slug: prev.slug?.trim() ? prev.slug : d.slug || prev.slug,
+              category: d.category || prev.category,
+              theme_hue: EVENT_CATEGORIES[d.category] ?? prev.theme_hue ?? 0,
+              county: prev.county && prev.id ? prev.county : d.county || prev.county,
+              venue: prev.venue?.trim() ? prev.venue : d.venue || prev.venue,
+              event_format: d.eventFormat || prev.event_format,
+              starts_at: prev.id && prev.starts_at ? prev.starts_at : d.startsAt || prev.starts_at,
+              ends_at: prev.id && prev.ends_at ? prev.ends_at : d.endsAt || prev.ends_at,
               description: d.description || prev.description,
               gate_instructions: d.gateInstructions || prev.gate_instructions,
               highlights: Array.isArray(d.highlights) ? d.highlights : prev.highlights,
@@ -166,9 +161,9 @@ export default function AdminEventsTab({
           : prev
       );
       setAiPromoCaption(d.promoCaption || "");
-      notify("AI populated event description, FAQs, gate notes & suggested KES tiers.");
+      notify("AI populated event details, schedule, FAQs, gate notes & KES tiers.");
     } catch {
-      notify("Network error calling AI Event Copilot.");
+      notify("Network error calling AI Event Generator.");
     } finally {
       setAiDrafting(false);
     }
@@ -332,21 +327,15 @@ export default function AdminEventsTab({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleSeed30Events}
-            disabled={seeding30}
-            className="btn ghost text-xs !min-h-0 !py-2 !px-3.5"
-          >
-            {seeding30 ? "Seeding…" : "Seed 30 Kenya Events"}
-          </button>
-          <button
-            type="button"
             onClick={() => {
               setDeleteTierIds([]);
+              setAiPrompt("");
+              setAiPromoCaption("");
               setEditing(EMPTY_EVENT());
             }}
-            className="btn text-sm font-bold !min-h-0 !py-2 !px-4"
+            className="kenya-flag-btn text-sm font-bold !min-h-0 !py-2 !px-4"
           >
-            + Create Event
+            + AI / Create Event
           </button>
         </div>
       </div>
@@ -468,21 +457,35 @@ export default function AdminEventsTab({
               <h3 className="text-xl font-bold" style={{ fontFamily: "Syne" }}>
                 {editing.id ? "Edit Event & Tiers" : "Create New Event"}
               </h3>
-              <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="btn ghost text-xs !py-1 !px-3"
+              >
+                ✕ Close
+              </button>
+            </div>
+
+            {/* AI Prompt-to-Full-Event Generator */}
+            <div className="p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] space-y-2">
+              <div className="text-xs font-bold text-[var(--ink)]">
+                AI Event Generator
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  placeholder="Describe event concept, venue, city, date, and starting ticket price"
+                  className="flex-1 text-xs"
+                />
                 <button
                   type="button"
                   onClick={handleAiCopilot}
                   disabled={aiDrafting}
-                  className="kenya-flag-btn !min-h-0 !py-1 !px-3 !text-xs"
+                  className="kenya-flag-btn !min-h-0 !py-2 !px-4 !text-xs whitespace-nowrap"
                 >
-                  {aiDrafting ? "✨ Drafting…" : "✨ AI Fill Copy & Tiers"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditing(null)}
-                  className="btn ghost text-xs !py-1 !px-3"
-                >
-                  ✕ Close
+                  {aiDrafting ? "✨ Generating…" : "✨ AI Generate Event"}
                 </button>
               </div>
             </div>
@@ -514,7 +517,7 @@ export default function AdminEventsTab({
               </div>
               <div>
                 <label className="block text-xs text-[var(--mute)] mb-1">
-                  URL Slug (optional, e.g. sol-fest-nairobi-2026)
+                  URL Slug (optional)
                 </label>
                 <input
                   maxLength={72}
@@ -525,7 +528,7 @@ export default function AdminEventsTab({
                       slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, "-"),
                     })
                   }
-                  placeholder="auto-generated if blank"
+                  placeholder="URL Slug (optional)"
                   className="font-mono text-xs"
                 />
               </div>
@@ -637,7 +640,7 @@ export default function AdminEventsTab({
               </div>
               <div>
                 <label className="block text-xs text-[var(--mute)] mb-1">
-                  Promotional Video URL (YouTube, Vimeo, or MP4)
+                  Promotional Video URL (optional)
                 </label>
                 <input
                   type="url"
@@ -645,12 +648,12 @@ export default function AdminEventsTab({
                   onChange={(e) =>
                     setEditing({ ...editing, promo_video_url: e.target.value })
                   }
-                  placeholder="https://youtube.com/watch?v=... or https://.../promo.mp4"
+                  placeholder="Promotional Video URL (optional)"
                 />
               </div>
               <div>
                 <label className="block text-xs text-[var(--mute)] mb-1">
-                  Custom Event Background Video (MP4/WebM)
+                  Custom Event Background Video (optional)
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -659,7 +662,7 @@ export default function AdminEventsTab({
                     onChange={(e) =>
                       setEditing({ ...editing, background_video_url: e.target.value })
                     }
-                    placeholder="https://... (optional)"
+                    placeholder="Video URL (optional)"
                   />
                   <label className="btn ghost text-xs whitespace-nowrap cursor-pointer">
                     {uploadingBgVideo ? "…" : "Upload Video"}
@@ -1003,12 +1006,12 @@ export default function AdminEventsTab({
                   <div className="sm:col-span-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[10px] text-[var(--mute)] mb-1">
-                        Anchor / Gate Price (KES, optional)
+                        Anchor / Gate Price (optional)
                       </label>
                       <input
                         type="number"
                         min={0}
-                        placeholder="e.g. 2500"
+                        placeholder="Anchor Price (optional)"
                         value={tier.compare_at_price_kes || ""}
                         onChange={(e) => {
                           const next = [...editing.tiers];
@@ -1028,7 +1031,7 @@ export default function AdminEventsTab({
                       <input
                         type="text"
                         maxLength={32}
-                        placeholder="e.g. Most Popular"
+                        placeholder="Tier Badge (optional)"
                         value={tier.badge_text || ""}
                         onChange={(e) => {
                           const next = [...editing.tiers];

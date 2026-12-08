@@ -49,7 +49,76 @@ export interface NotificationResult {
   recipient: string;
   messageId?: string;
   simulated?: boolean;
+  providerUsed?: "resend" | "smtp" | "simulation";
   error?: string;
+}
+
+const FREE_WEBMAIL_DOMAINS = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "yahoo.com",
+  "yahoo.co.uk",
+  "outlook.com",
+  "hotmail.com",
+  "live.com",
+  "icloud.com",
+  "aol.com",
+]);
+
+export interface EmailConfigDiagnostics {
+  configured: boolean;
+  provider: "resend" | "smtp" | "none";
+  fromEmail: string;
+  senderDomain: string;
+  isFreeWebmailSender: boolean;
+  smtpConfigured: boolean;
+  warning: string | null;
+}
+
+function extractEmailDomain(fromValue: string): string {
+  const angleMatch = fromValue.match(/<([^>]+)>/);
+  const rawAddress = (angleMatch ? angleMatch[1] : fromValue).trim();
+  const atIdx = rawAddress.lastIndexOf("@");
+  if (atIdx === -1) return "";
+  return rawAddress.slice(atIdx + 1).trim().toLowerCase();
+}
+
+export function getEmailConfigDiagnostics(): EmailConfigDiagnostics {
+  const fromEmail =
+    process.env.EMAIL_FROM?.trim() || "TicketProm <tickets@ticketprom.co.ke>";
+  const senderDomain = extractEmailDomain(fromEmail);
+  const isFreeWebmailSender = FREE_WEBMAIL_DOMAINS.has(senderDomain);
+  const resendConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
+  const smtpConfigured = Boolean(
+    process.env.SMTP_HOST?.trim() &&
+      process.env.SMTP_USER?.trim() &&
+      process.env.SMTP_PASS?.trim()
+  );
+
+  const provider: "resend" | "smtp" | "none" = resendConfigured
+    ? isFreeWebmailSender && smtpConfigured
+      ? "smtp"
+      : "resend"
+    : smtpConfigured
+    ? "smtp"
+    : "none";
+
+  let warning: string | null = null;
+  if (resendConfigured && isFreeWebmailSender && !smtpConfigured) {
+    warning = `Resend blocks unverified free domains like @${senderDomain}. Verify a custom domain on resend.com/domains, use TicketProm <onboarding@resend.dev> for owner self-tests, or configure SMTP_HOST/SMTP_USER/SMTP_PASS fallback.`;
+  } else if (!resendConfigured && !smtpConfigured) {
+    warning = "No live email provider configured (emails are currently simulated).";
+  }
+
+  return {
+    configured: resendConfigured || smtpConfigured,
+    provider,
+    fromEmail,
+    senderDomain,
+    isFreeWebmailSender,
+    smtpConfigured,
+    warning,
+  };
 }
 
 function escapeHtml(text: string): string {
@@ -311,19 +380,89 @@ function wrapBrandedEmailShell(params: {
   `;
 }
 
+async function dispatchViaSmtp(params: {
+  fromEmail: string;
+  replyTo?: string;
+  options: TransactionalEmailOptions;
+}): Promise<NotificationResult> {
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  if (!smtpHost || !smtpUser || !smtpPass) {
+    return {
+      success: false,
+      channel: "email",
+      recipient: params.options.to,
+      error: "SMTP credentials not configured.",
+    };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: Number(process.env.SMTP_PORT || 587),
+      secure: process.env.SMTP_SECURE === "true",
+      auth: {
+        user: smtpUser,
+        pass: smtpPass,
+      },
+    });
+    const info = await transporter.sendMail({
+      from: params.fromEmail,
+      to: params.options.to,
+      subject: params.options.subject,
+      html: params.options.html,
+      ...(params.replyTo ? { replyTo: params.replyTo } : {}),
+      ...(params.options.attachments?.length
+        ? {
+            attachments: params.options.attachments.map((att) => ({
+              filename: att.filename,
+              content: att.content,
+              contentType: att.contentType,
+              cid: att.contentId,
+            })),
+          }
+        : {}),
+    });
+    return {
+      success: true,
+      channel: "email",
+      recipient: params.options.to,
+      messageId: info.messageId,
+      simulated: false,
+      providerUsed: "smtp",
+    };
+  } catch (err) {
+    return {
+      success: false,
+      channel: "email",
+      recipient: params.options.to,
+      error: err instanceof Error ? err.message : "SMTP dispatch error",
+    };
+  }
+}
+
 /**
- * Shared transactional email dispatcher using Resend (preferred), Nodemailer SMTP fallback,
+ * Shared transactional email dispatcher using Resend (preferred), Nodemailer SMTP fallback
+ * (automatically used if Resend is configured with an unverified free webmail sender or fails),
  * or simulation when neither is configured.
  */
 export async function sendTransactionalEmail(
   options: TransactionalEmailOptions
 ): Promise<NotificationResult> {
-  const fromEmail =
-    process.env.EMAIL_FROM?.trim() || "TicketProm <tickets@ticketprom.co.ke>";
+  const diag = getEmailConfigDiagnostics();
+  const fromEmail = diag.fromEmail;
   const replyTo = options.replyTo || process.env.ADMIN_EMAIL?.trim() || undefined;
+
+  // Resend rejects unverified free webmail domains like @gmail.com.
+  // Prefer SMTP immediately when such a sender is configured alongside SMTP credentials.
+  if (diag.isFreeWebmailSender && diag.smtpConfigured) {
+    return dispatchViaSmtp({ fromEmail, replyTo, options });
+  }
 
   const resendKey = process.env.RESEND_API_KEY?.trim();
   if (resendKey) {
+    let resendErrorMsg: string | null = null;
     try {
       const resend = new Resend(resendKey);
       const { data, error } = await resend.emails.send({
@@ -343,75 +482,51 @@ export async function sendTransactionalEmail(
             }
           : {}),
       });
-      if (error) {
+      if (!error) {
         return {
-          success: false,
+          success: true,
           channel: "email",
           recipient: options.to,
-          error: error.message,
+          messageId: data?.id,
+          simulated: false,
+          providerUsed: "resend",
         };
       }
-      return {
-        success: true,
-        channel: "email",
-        recipient: options.to,
-        messageId: data?.id,
-        simulated: false,
-      };
+      resendErrorMsg = error.message;
     } catch (err) {
+      resendErrorMsg = err instanceof Error ? err.message : "Resend error";
+    }
+
+    if (diag.smtpConfigured) {
+      const smtpFallback = await dispatchViaSmtp({ fromEmail, replyTo, options });
+      if (smtpFallback.success) {
+        return smtpFallback;
+      }
       return {
         success: false,
         channel: "email",
         recipient: options.to,
-        error: err instanceof Error ? err.message : "Resend error",
+        error: `Resend failed (${resendErrorMsg}); SMTP fallback failed (${smtpFallback.error})`,
       };
     }
+
+    const domainRejected =
+      diag.isFreeWebmailSender ||
+      /domain is not verified/i.test(resendErrorMsg || "");
+    return {
+      success: false,
+      channel: "email",
+      recipient: options.to,
+      error: domainRejected
+        ? `${resendErrorMsg} — Hint: Resend cannot send from @${
+            diag.senderDomain || "gmail.com"
+          }. Verify a custom domain on resend.com/domains, switch EMAIL_FROM to TicketProm <onboarding@resend.dev> for owner self-tests, or add SMTP_HOST/SMTP_USER/SMTP_PASS.`
+        : resendErrorMsg || "Resend error",
+    };
   }
 
-  const smtpHost = process.env.SMTP_HOST?.trim();
-  if (smtpHost && process.env.SMTP_USER && process.env.SMTP_PASS) {
-    try {
-      const transporter = nodemailer.createTransport({
-        host: smtpHost,
-        port: Number(process.env.SMTP_PORT || 587),
-        secure: process.env.SMTP_SECURE === "true",
-        auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
-        },
-      });
-      const info = await transporter.sendMail({
-        from: fromEmail,
-        to: options.to,
-        subject: options.subject,
-        html: options.html,
-        ...(replyTo ? { replyTo } : {}),
-        ...(options.attachments?.length
-          ? {
-              attachments: options.attachments.map((att) => ({
-                filename: att.filename,
-                content: att.content,
-                contentType: att.contentType,
-                cid: att.contentId,
-              })),
-            }
-          : {}),
-      });
-      return {
-        success: true,
-        channel: "email",
-        recipient: options.to,
-        messageId: info.messageId,
-        simulated: false,
-      };
-    } catch (err) {
-      return {
-        success: false,
-        channel: "email",
-        recipient: options.to,
-        error: err instanceof Error ? err.message : "SMTP dispatch error",
-      };
-    }
+  if (diag.smtpConfigured) {
+    return dispatchViaSmtp({ fromEmail, replyTo, options });
   }
 
   console.log(`[EMAIL SIMULATION to ${options.to}] Subject: ${options.subject}`);
@@ -421,6 +536,7 @@ export async function sendTransactionalEmail(
     recipient: options.to,
     messageId: `SIM-EMAIL-${Date.now()}`,
     simulated: true,
+    providerUsed: "simulation",
   };
 }
 
@@ -711,4 +827,175 @@ export function getWhatsAppTicketLink(
   return `https://wa.me/${payload.phone.replace(/\+/g, "")}?text=${encodeURIComponent(
     text
   )}`;
+}
+
+/**
+ * Dispatches an SMS gift reveal notification to the gift recipient.
+ */
+export async function sendGiftPassSMS(params: {
+  phone: string;
+  recipientName?: string | null;
+  giftedByName?: string | null;
+  eventTitle: string;
+  tierName: string;
+  ticketCode: string;
+  giftMessage?: string | null;
+  passUrl: string;
+}): Promise<NotificationResult> {
+  const fromLabel = params.giftedByName?.trim() || "A friend";
+  const hiName = params.recipientName?.trim() ? `Hi ${params.recipientName.trim()}, ` : "";
+  const notePart = params.giftMessage?.trim()
+    ? `\nMessage: "${params.giftMessage.trim().slice(0, 140)}"\n`
+    : "\n";
+  const msg =
+    `🎁 TICKETPROM GIFT! ${hiName}${fromLabel} gifted you a ${params.tierName} pass for ${params.eventTitle}!` +
+    `${notePart}Code: ${params.ticketCode}\nOpen Pass: ${params.passUrl}`;
+  return dispatchRawSMS(params.phone, msg);
+}
+
+/**
+ * Sends a branded Gift Pass Reveal email with embedded QR PNG pass.
+ */
+export async function sendGiftPassEmail(params: {
+  toEmail: string;
+  recipientName?: string | null;
+  giftedByName?: string | null;
+  eventTitle: string;
+  venue: string;
+  dateLabel: string;
+  tierName: string;
+  ticketCode: string;
+  giftMessage?: string | null;
+  passUrl: string;
+}): Promise<NotificationResult> {
+  const fromLabel = params.giftedByName?.trim() || "Someone special";
+  const greeting = params.recipientName?.trim()
+    ? `Hi ${escapeHtml(params.recipientName.trim())},`
+    : "Hi there,";
+  const messageHtml = params.giftMessage?.trim()
+    ? `<blockquote style="margin:12px 0;padding:12px 14px;background:#f7f8f7;border-left:4px solid #006b3f;border-radius:8px;font-style:italic;color:#0b0d0c">“${escapeHtml(
+        params.giftMessage.trim()
+      )}”</blockquote>`
+    : "";
+
+  const attachments: EmailAttachment[] = [];
+  let qrImgHtml = "";
+  try {
+    const qrString = encodeQrPayload(params.ticketCode, hashTicket(params.ticketCode));
+    const pngBuffer = await QRCode.toBuffer(qrString, {
+      width: 280,
+      margin: 1,
+      color: { dark: "#0b0d0c", light: "#ffffff" },
+    });
+    attachments.push({
+      filename: `${params.ticketCode}.png`,
+      content: pngBuffer,
+      contentType: "image/png",
+      contentId: "qr-gift-pass",
+    });
+    qrImgHtml = `<div style="margin:16px 0;text-align:center">
+      <img src="cid:qr-gift-pass" alt="Gift Pass QR" width="176" height="176" style="border-radius:10px;border:1px solid #e4e7e5;background:#ffffff;padding:8px" />
+    </div>`;
+  } catch {
+    // Non-blocking
+  }
+
+  return sendTransactionalEmail({
+    to: params.toEmail,
+    subject: `🎁 ${fromLabel} sent you a ticket to ${params.eventTitle}`,
+    attachments: attachments.length > 0 ? attachments : undefined,
+    html: wrapBrandedEmailShell({
+      eyebrow: "TicketProm Gift Pass",
+      title: `You’ve Got Tickets to ${params.eventTitle}!`,
+      bodyHtml: `
+        <p>${greeting} <strong>${escapeHtml(fromLabel)}</strong> sent you a <strong>${escapeHtml(
+        params.tierName
+      )}</strong> gift pass.</p>
+        ${messageHtml}
+        <div style="background:#f7f8f7;border:1px solid #e4e7e5;border-radius:12px;padding:12px;margin:14px 0;font-size:13px">
+          <div><strong>Event:</strong> ${escapeHtml(params.eventTitle)}</div>
+          <div><strong>Venue:</strong> ${escapeHtml(params.venue)}</div>
+          <div><strong>Date:</strong> ${escapeHtml(params.dateLabel)}</div>
+          <div><strong>Pass Code:</strong> <code style="font-weight:700">${escapeHtml(
+            params.ticketCode
+          )}</code></div>
+        </div>
+        ${qrImgHtml}
+      `,
+      ctaLabel: "Open Gift QR Pass",
+      ctaUrl: params.passUrl,
+    }),
+  });
+}
+
+/**
+ * Sends ticket resale submission, approval/payout, or rejection updates via email.
+ */
+export async function sendResaleStatusEmail(params: {
+  toEmail: string;
+  sellerName?: string | null;
+  eventTitle: string;
+  askingPriceKes: number;
+  sellerNetKes: number;
+  status: "submitted" | "approved_buyback" | "published" | "paid" | "rejected";
+  payoutReference?: string | null;
+  notes?: string | null;
+}): Promise<NotificationResult> {
+  const statusMap = {
+    submitted: {
+      subject: `Resale Submission Received — ${params.eventTitle}`,
+      title: "Ticket Resale Submission Received",
+      body: `We received your ticket listing for <strong>${escapeHtml(
+        params.eventTitle
+      )}</strong> at <strong>KES ${params.askingPriceKes.toLocaleString()}</strong>. Expected net M-Pesa payout after the 5% seller fee: <strong>KES ${params.sellerNetKes.toLocaleString()}</strong>.`,
+    },
+    approved_buyback: {
+      subject: `Buyback Approved — ${params.eventTitle}`,
+      title: "Ticket Buyback Approved",
+      body: `TicketProm has approved your ticket buyback for <strong>${escapeHtml(
+        params.eventTitle
+      )}</strong>. Your net M-Pesa payout of <strong>KES ${params.sellerNetKes.toLocaleString()}</strong> is queued for disbursement.`,
+    },
+    published: {
+      subject: `Verified & Listed — ${params.eventTitle}`,
+      title: "Your Pass Is Live on TicketProm Verified Resale",
+      body: `Your ticket for <strong>${escapeHtml(
+        params.eventTitle
+      )}</strong> is verified and live at <strong>KES ${params.askingPriceKes.toLocaleString()}</strong>. Once sold, <strong>KES ${params.sellerNetKes.toLocaleString()}</strong> is sent to your M-Pesa number.`,
+    },
+    paid: {
+      subject: `M-Pesa Payout Sent — ${params.eventTitle}`,
+      title: "Resale M-Pesa Payout Sent",
+      body: `We disbursed <strong>KES ${params.sellerNetKes.toLocaleString()}</strong> to your M-Pesa number for <strong>${escapeHtml(
+        params.eventTitle
+      )}</strong>.${
+        params.payoutReference
+          ? ` Reference: <code>${escapeHtml(params.payoutReference)}</code>.`
+          : ""
+      }`,
+    },
+    rejected: {
+      subject: `Resale Submission Update — ${params.eventTitle}`,
+      title: "Ticket Resale Submission Declined",
+      body: `Your submission for <strong>${escapeHtml(
+        params.eventTitle
+      )}</strong> could not be approved.${
+        params.notes ? ` Reason: ${escapeHtml(params.notes)}` : ""
+      }`,
+    },
+  }[params.status];
+
+  return sendTransactionalEmail({
+    to: params.toEmail,
+    subject: statusMap.subject,
+    html: wrapBrandedEmailShell({
+      eyebrow: "TicketProm Resale Desk",
+      title: statusMap.title,
+      bodyHtml: `<p>${
+        params.sellerName?.trim()
+          ? `Hi ${escapeHtml(params.sellerName.trim())}, `
+          : ""
+      }${statusMap.body}</p>`,
+    }),
+  });
 }

@@ -156,14 +156,16 @@
   margin: 0 auto;
 }
 
-/* Primary & Secondary CTA Buttons — Kenyan Flag Fill */
+/* Primary, Secondary, Form Submit & Pagination CTA Buttons — Kenyan Flag Fill */
 .btn,
 .btn-primary,
 .btn-gradient,
 .btn.ghost,
 .btn-secondary,
 .btn-outline,
-.kenya-flag-btn {
+.kenya-flag-btn,
+.pulse-pagination-btn,
+button[type="submit"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -190,7 +192,9 @@
 .btn.ghost:hover,
 .btn-secondary:hover,
 .btn-outline:hover,
-.kenya-flag-btn:hover {
+.kenya-flag-btn:hover,
+.pulse-pagination-btn:hover,
+button[type="submit"]:hover {
   filter: brightness(1.06);
   transform: translateY(-1px);
   box-shadow: 0 10px 24px -10px rgba(200, 16, 46, 0.48), 0 6px 16px -8px rgba(0, 107, 63, 0.4);
@@ -202,7 +206,14 @@
 .btn.ghost:active,
 .btn-secondary:active,
 .btn-outline:active,
-.kenya-flag-btn:active {
+.kenya-flag-btn:active,
+.pulse-pagination-btn:active,
+button[type="submit"]:active,
+.chip:active,
+button:not([data-plain-btn="true"]):active {
+  background: var(--kenya-flag-fill) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
   transform: scale(0.985);
 }
 
@@ -212,7 +223,9 @@
 .btn.ghost:disabled,
 .btn-secondary:disabled,
 .btn-outline:disabled,
-.kenya-flag-btn:disabled {
+.kenya-flag-btn:disabled,
+.pulse-pagination-btn:disabled,
+button[type="submit"]:disabled {
   opacity: 0.48;
   cursor: not-allowed;
   transform: none;
@@ -646,7 +659,7 @@ canvas#gl, #bg2 {
 }
 
 .pulse-home .ev .art {
-  height: 160px;
+  height: 240px;
   padding: 16px;
   display: flex;
   align-items: flex-end;
@@ -659,24 +672,20 @@ canvas#gl, #bg2 {
   overflow: hidden;
 }
 
+.pulse-home .ev .art.art-has-poster {
+  padding: 0;
+}
+
 .pulse-home .ev .art .art-poster {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: contain;
-  z-index: 1;
-}
-
-.pulse-home .ev .art .art-blend {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 58px;
-  background: linear-gradient(to bottom, transparent 0%, var(--card) 100%);
+  padding: 0;
+  object-fit: cover;
+  object-position: center 22%;
+  display: block;
   z-index: 2;
-  pointer-events: none;
 }
 
 .pulse-home .ev .art .art-title {
@@ -688,7 +697,7 @@ canvas#gl, #bg2 {
   position: absolute;
   top: 12px;
   right: 12px;
-  z-index: 3;
+  z-index: 4;
   font-family: "DM Sans", sans-serif;
   font-weight: 700;
   font-size: 11px;
@@ -787,10 +796,64 @@ canvas#gl, #bg2 {
 }
 
 .pulse-home .pk .panel {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 22px;
+  gap: 12px;
+  padding: 24px;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.pulse-home .pk .panel:hover {
+  transform: translateY(-3px);
+  border-color: rgba(200, 16, 46, 0.35);
+}
+
+.pulse-home .pk .panel.pk-featured {
+  border-color: rgba(0, 107, 63, 0.55);
+  box-shadow: 0 18px 40px -18px rgba(0, 107, 63, 0.42), 0 8px 24px -14px rgba(200, 16, 46, 0.3);
+}
+
+.pulse-home .pk-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pulse-home .pk-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--kenya-flag-fill);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+}
+
+.pulse-home .pk-duration {
+  font-family: "JetBrains Mono", monospace, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--b);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.pulse-home .pk-roi {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.45;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(0, 107, 63, 0.08);
+  border: 1px solid rgba(0, 107, 63, 0.22);
 }
 
 .pulse-home .pk h3 {
@@ -804,6 +867,15 @@ canvas#gl, #bg2 {
   font-family: "JetBrains Mono", monospace, sans-serif;
   font-weight: 800;
   font-size: clamp(26px, 5vw, 34px);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pulse-home .pk-perday {
+  font: 600 12px "DM Sans", sans-serif;
+  color: var(--mute);
 }
 
 .pulse-home .pk ul {
@@ -811,6 +883,9 @@ canvas#gl, #bg2 {
   padding-left: 18px;
   color: var(--mute);
   font-size: 14px;
+  display: grid;
+  gap: 7px;
+  flex: 1;
 }
 
 .pulse-home .steps {

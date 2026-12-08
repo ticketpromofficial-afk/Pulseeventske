@@ -617,6 +617,10 @@ describe("Phases 2-6 Universal Engine, Notifications, PDF & Route Guards", () =>
     expect(eventPageSource).toContain("Prom Video");
     expect(eventPageSource).toContain('category="Conference"');
     expect(eventPageSource).toContain("PromoVideoModalButton");
+    expect(eventPageSource).not.toContain("{promoVideo &&");
+    expect(eventPageSource.lastIndexOf("<PromoVideoModalButton")).toBeGreaterThan(
+      eventPageSource.lastIndexOf("View Venue")
+    );
     expect(eventPageSource).not.toContain("Add Promo Video");
     expect(eventPageSource).not.toContain("Manage in Organizer Hub");
     expect(eventPageSource).not.toContain("(Map)");

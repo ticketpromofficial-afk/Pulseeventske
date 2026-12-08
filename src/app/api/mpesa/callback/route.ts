@@ -4,6 +4,7 @@ import { formatDarajaFailureMessage, orderStore } from "@/lib/mpesa";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { generateTicketId, hashTicket } from "@/lib/tickets";
 import {
+  sendResaleStatusEmail,
   sendSponsorshipConfirmationEmail,
   sendTicketSMS,
 } from "@/lib/notifications";
@@ -118,7 +119,40 @@ export async function POST(req: NextRequest) {
         } else if (confirmRes?.success && !confirmRes.already_paid) {
           recipientPhone = confirmRes.phone || phone;
 
-          if (
+          if (confirmRes.order_type === "resale") {
+            const newCode = generateTicketId();
+            const { data: settled } = await supabaseAdmin.rpc(
+              "confirm_resale_purchase",
+              {
+                p_checkout_request_id: checkoutRequestId,
+                p_receipt_number: receiptNumber,
+                p_paid_amount: Math.round(amount),
+                p_new_code: newCode,
+                p_new_hash: hashTicket(newCode),
+              }
+            );
+            if (settled?.success && settled.new_code) {
+              firstTicketCode = settled.new_code;
+              eventTitle = settled.event_title || eventTitle;
+              tierName = settled.tier_name || tierName;
+              sendTicketSMS({
+                phone: recipientPhone,
+                eventTitle,
+                tierName,
+                ticketCode: firstTicketCode,
+                receiptNumber,
+              }).catch(() => {});
+            }
+            if (settled?.seller_email) {
+              sendResaleStatusEmail({
+                toEmail: settled.seller_email,
+                eventTitle: settled.event_title || eventTitle,
+                askingPriceKes: Math.round(amount),
+                sellerNetKes: Number(settled.seller_net_kes || 0),
+                status: "approved_buyback",
+              }).catch(() => {});
+            }
+          } else if (
             confirmRes.order_type !== "promotion" &&
             confirmRes.order_type !== "sponsorship"
           ) {
@@ -225,6 +259,16 @@ export async function POST(req: NextRequest) {
         await supabaseAdmin.rpc("release_reservation", {
           p_checkout_request_id: checkoutRequestId,
         });
+        await supabaseAdmin
+          .from("promotions")
+          .update({ status: "failed" })
+          .eq("checkout_request_id", checkoutRequestId)
+          .eq("status", "pending");
+        await supabaseAdmin
+          .from("sponsorship_applications")
+          .update({ payment_status: "failed" })
+          .eq("checkout_request_id", checkoutRequestId)
+          .eq("payment_status", "pending");
       }
 
       const memOrder = orderStore.get(checkoutRequestId);

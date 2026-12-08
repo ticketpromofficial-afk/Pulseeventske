@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { UserRole } from "@/lib/auth";
 import PasswordInput from "@/components/ui/PasswordInput";
+import { validateEmail, validatePassword, validatePersonName } from "@/lib/form-validation";
 
 export interface AdminUserRow {
   id: string;
@@ -32,16 +33,37 @@ export default function AdminUsersTab({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const nameCheck = validatePersonName(fullName, { required: true, label: "Full Name" });
+    if (!nameCheck.valid) {
+      notify(nameCheck.error || "Enter a valid full name.");
+      return;
+    }
+    const emailCheck = validateEmail(email, { required: true });
+    if (!emailCheck.valid || !emailCheck.normalized) {
+      notify(emailCheck.error || "Enter a valid email address.");
+      return;
+    }
+    const passCheck = validatePassword(password, { required: true, minLength: 8 });
+    if (!passCheck.valid) {
+      notify(passCheck.error || "Password must be at least 8 characters.");
+      return;
+    }
     setCreating(true);
     try {
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, fullName, role, adminAccessKey }),
+        body: JSON.stringify({
+          email: emailCheck.normalized,
+          password,
+          fullName: nameCheck.normalized || fullName.trim(),
+          role,
+          adminAccessKey,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to create user");
-      notify(`Account created for ${email} (${role}).`);
+      notify(`Account created for ${emailCheck.normalized} (${role}).`);
       setEmail("");
       setPassword("");
       setFullName("");
@@ -54,15 +76,48 @@ export default function AdminUsersTab({
     }
   };
 
-  const updateUser = async (userId: string, updates: { role?: UserRole; isActive?: boolean }) => {
+  const updateUser = async (
+    userId: string,
+    updates: { role?: UserRole; isActive?: boolean; newPassword?: string }
+  ) => {
     const res = await fetch("/api/admin/users", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ userId, ...updates }),
     });
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      notify("User permissions updated.");
+      notify(updates.newPassword ? "Temporary password updated." : "User permissions updated.");
       await onRefresh();
+    } else {
+      notify(data.error || "Failed to update user.");
+    }
+  };
+
+  const handleResetPassword = async (u: AdminUserRow) => {
+    const nextPw = prompt(
+      `Enter temporary password (minimum 8 characters) for ${u.email || u.full_name || "user"}:`
+    );
+    if (nextPw === null) return;
+    if (nextPw.trim().length < 8) {
+      notify("Password must be at least 8 characters.");
+      return;
+    }
+    await updateUser(u.id, { newPassword: nextPw.trim() });
+  };
+
+  const handleDeleteUser = async (u: AdminUserRow) => {
+    const label = u.email || u.full_name || u.id;
+    if (!confirm(`Permanently delete account ${label}? This cannot be undone.`)) return;
+    const res = await fetch(`/api/admin/users?id=${encodeURIComponent(u.id)}`, {
+      method: "DELETE",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      notify(`Deleted user ${label}.`);
+      await onRefresh();
+    } else {
+      notify(data.error || "Could not delete user.");
     }
   };
 
@@ -73,17 +128,17 @@ export default function AdminUsersTab({
           <label className="block text-xs text-[var(--mute)] mb-1">Full Name</label>
           <input
             required
-            placeholder="Your name"
+            placeholder="Full Name"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
           />
         </div>
         <div>
-          <label className="block text-xs text-[var(--mute)] mb-1">Email</label>
+          <label className="block text-xs text-[var(--mute)] mb-1">Email Address</label>
           <input
             type="email"
             required
-            placeholder="Your email"
+            placeholder="Email Address"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
@@ -93,7 +148,7 @@ export default function AdminUsersTab({
           <PasswordInput
             required
             minLength={8}
-            placeholder="Min 8 chars"
+            placeholder="Password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
@@ -101,8 +156,8 @@ export default function AdminUsersTab({
         <div>
           <label className="block text-xs text-[var(--mute)] mb-1">Role</label>
           <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
-            <option value="gate_staff">Gate Staff (Scanner)</option>
-            <option value="organizer">Organizer (Dashboard)</option>
+            <option value="gate_staff">Gate Staff</option>
+            <option value="organizer">Organizer</option>
             <option value="admin">Super Admin</option>
             <option value="buyer">Buyer</option>
           </select>
@@ -112,7 +167,7 @@ export default function AdminUsersTab({
           <PasswordInput
             required
             autoComplete="off"
-            placeholder="Access key"
+            placeholder="Access Key"
             value={adminAccessKey}
             onChange={(e) => setAdminAccessKey(e.target.value)}
             className="font-mono"
@@ -131,6 +186,7 @@ export default function AdminUsersTab({
               <th className="py-2.5 px-3">Email</th>
               <th className="py-2.5 px-3">Role</th>
               <th className="py-2.5 px-3">Status</th>
+              <th className="py-2.5 px-3">Controls</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--line)]/50">
@@ -161,6 +217,24 @@ export default function AdminUsersTab({
                   >
                     {u.is_active ?? true ? "Active" : "Disabled"}
                   </button>
+                </td>
+                <td className="py-3 px-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleResetPassword(u)}
+                      className="btn ghost !min-h-0 !py-1 !px-2.5 !text-[10px]"
+                    >
+                      Reset Password
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteUser(u)}
+                      className="kenya-flag-btn !min-h-0 !py-1 !px-2.5 !text-[10px]"
+                    >
+                      Delete User
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

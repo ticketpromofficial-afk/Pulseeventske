@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { EVENT_CATEGORIES, KENYAN_COUNTIES } from "@/lib/events-data";
 import { formatKES, formatDate } from "@/lib/format";
+import { validatePersonName, validatePhone } from "@/lib/form-validation";
 
 interface DashboardTier {
   id?: string;
@@ -179,6 +180,8 @@ function OrganizerDashboardContent() {
   const [payouts, setPayouts] = useState<PayoutRow[]>([]);
   const [sponsorships, setSponsorships] = useState<SponsorshipRow[]>([]);
   const [netRevenueStat, setNetRevenueStat] = useState<number | null>(null);
+  const [grossRevenueStat, setGrossRevenueStat] = useState<number | null>(null);
+  const [grossByEventStat, setGrossByEventStat] = useState<Record<string, number>>({});
   const [funnelStats, setFunnelStats] = useState<{
     paidOrders: number;
     abandonedOrders: number;
@@ -302,6 +305,10 @@ function OrganizerDashboardContent() {
   const [boostPackage, setBoostPackage] = useState<"boost" | "spotlight" | "takeover">("boost");
   const [boostPhone, setBoostPhone] = useState("");
   const [boosting, setBoosting] = useState(false);
+  const [boostCheckoutId, setBoostCheckoutId] = useState("");
+  const [boostStage, setBoostStage] = useState<"idle" | "awaiting_pin" | "paid" | "failed">("idle");
+  const [boostStatusMsg, setBoostStatusMsg] = useState("");
+  const [boostVerifyBusy, setBoostVerifyBusy] = useState(false);
 
   const loadDashboard = () => {
     setLoading(true);
@@ -321,6 +328,12 @@ function OrganizerDashboardContent() {
           setSponsorships(data.sponsorships || []);
           if (typeof data.stats?.netRevenueKes === "number") {
             setNetRevenueStat(data.stats.netRevenueKes);
+          }
+          if (typeof data.stats?.grossRevenueKes === "number") {
+            setGrossRevenueStat(data.stats.grossRevenueKes);
+          }
+          if (data.stats?.grossByEvent) {
+            setGrossByEventStat(data.stats.grossByEvent);
           }
           if (data.funnel) {
             setFunnelStats(data.funnel);
@@ -594,6 +607,19 @@ function OrganizerDashboardContent() {
     e.preventDefault();
     setActionErr("");
     setActionMsg("");
+    const promoterCheck = validatePersonName(affForm.promoterName, {
+      required: true,
+      label: "Promoter Name",
+    });
+    if (!promoterCheck.valid) {
+      setActionErr(promoterCheck.error || "Enter a valid promoter name.");
+      return;
+    }
+    const phoneCheck = validatePhone(affForm.promoterPhone, { required: true });
+    if (!phoneCheck.valid || !phoneCheck.normalized) {
+      setActionErr(phoneCheck.error || "Enter a valid Kenyan mobile number.");
+      return;
+    }
     const res = await fetch("/api/dashboard/promos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -601,8 +627,8 @@ function OrganizerDashboardContent() {
         kind: "affiliate",
         eventId: affForm.eventId,
         code: affForm.code,
-        promoterName: affForm.promoterName,
-        promoterPhone: affForm.promoterPhone,
+        promoterName: promoterCheck.normalized || affForm.promoterName,
+        promoterPhone: phoneCheck.normalized,
         commissionPct: Number(affForm.commissionPct) || 0,
       }),
     });
@@ -683,12 +709,104 @@ function OrganizerDashboardContent() {
     setActionMsg(`Copied WhatsApp promo blast for "${ev.title}"!`);
   };
 
+  useEffect(() => {
+    if (!boostCheckoutId || boostStage !== "awaiting_pin") return;
+    let cancelled = false;
+    const startedAt = Date.now();
+    const deadlineAt = startedAt + 5 * 60 * 1000;
+    let lastVerifyAt = 0;
+
+    const poll = setInterval(async () => {
+      const now = Date.now();
+      if (now >= deadlineAt) {
+        setBoostStage("failed");
+        setBoostStatusMsg("M-Pesa prompt timed out after 5 minutes. Retry or verify status.");
+        return;
+      }
+      try {
+        const res = await fetch(
+          `/api/orders/status?checkoutRequestId=${encodeURIComponent(boostCheckoutId)}`
+        );
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (data.status === "paid") {
+          setBoostStage("paid");
+          setBoostStatusMsg(`Promotion confirmed (${data.mpesaReceipt || "PAID"})!`);
+          setActionMsg(`Event boosted! M-Pesa receipt: ${data.mpesaReceipt || "PAID"}.`);
+          loadDashboard();
+        } else if (data.status === "failed" || data.status === "expired") {
+          setBoostStage("failed");
+          setBoostStatusMsg(data.failureReason || "M-Pesa payment was not completed.");
+        } else if (now - startedAt >= 18_000 && now - lastVerifyAt >= 12_000) {
+          lastVerifyAt = now;
+          const vRes = await fetch("/api/orders/verify-mpesa", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ checkoutRequestId: boostCheckoutId }),
+          });
+          if (vRes.ok && !cancelled) {
+            const vData = await vRes.json();
+            if (vData.status === "paid") {
+              setBoostStage("paid");
+              setBoostStatusMsg(`Promotion confirmed (${vData.mpesaReceipt || "PAID"})!`);
+              setActionMsg(`Event boosted! M-Pesa receipt: ${vData.mpesaReceipt || "PAID"}.`);
+              loadDashboard();
+            } else if (vData.status === "failed") {
+              setBoostStage("failed");
+              setBoostStatusMsg(vData.message || "M-Pesa payment was not completed.");
+            }
+          }
+        }
+      } catch {
+        // non-blocking poll
+      }
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      clearInterval(poll);
+    };
+  }, [boostCheckoutId, boostStage]);
+
+  const handleVerifyBoostMpesa = async () => {
+    if (!boostCheckoutId || boostVerifyBusy) return;
+    setBoostVerifyBusy(true);
+    try {
+      const res = await fetch("/api/orders/verify-mpesa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ checkoutRequestId: boostCheckoutId }),
+      });
+      const data = await res.json();
+      if (data.status === "paid") {
+        setBoostStage("paid");
+        setBoostStatusMsg(`Promotion confirmed (${data.mpesaReceipt || "PAID"})!`);
+        setActionMsg(`Event boosted! M-Pesa receipt: ${data.mpesaReceipt || "PAID"}.`);
+        loadDashboard();
+      } else if (data.status === "failed") {
+        setBoostStage("failed");
+        setBoostStatusMsg(data.message || "M-Pesa payment was declined.");
+      } else {
+        setBoostStatusMsg(data.message || "Waiting for Safaricom confirmation…");
+      }
+    } finally {
+      setBoostVerifyBusy(false);
+    }
+  };
+
   const handleBoostEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!boostTarget) return;
+    const phoneCheck = validatePhone(boostPhone, { required: true });
+    if (!phoneCheck.valid || !phoneCheck.normalized) {
+      setBoostStage("failed");
+      setBoostStatusMsg(phoneCheck.error || "Enter a valid Kenyan mobile number.");
+      return;
+    }
     setBoosting(true);
     setActionErr("");
     setActionMsg("");
+    setBoostStatusMsg("");
     try {
       const res = await fetch("/api/promotions/checkout", {
         method: "POST",
@@ -696,18 +814,22 @@ function OrganizerDashboardContent() {
         body: JSON.stringify({
           eventId: boostTarget.id,
           packageId: boostPackage,
-          phone: boostPhone,
+          phone: phoneCheck.normalized,
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not start M-Pesa boost.");
-      setBoostTarget(null);
-      setBoostPhone("");
-      setActionMsg(
-        data.message || "M-Pesa STK Push sent! Promotion activates upon confirmation."
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Could not start M-Pesa boost.");
+      }
+      setBoostCheckoutId(data.checkoutRequestId || "");
+      setBoostStage("awaiting_pin");
+      setBoostStatusMsg(
+        data.customerMessage ||
+          "M-Pesa STK Push sent! Enter your PIN on your phone to activate promotion."
       );
     } catch (err) {
-      setActionErr(err instanceof Error ? err.message : "Boost failed");
+      setBoostStage("failed");
+      setBoostStatusMsg(err instanceof Error ? err.message : "Boost failed");
     } finally {
       setBoosting(false);
     }
@@ -729,10 +851,13 @@ function OrganizerDashboardContent() {
   }, [attendees, selectedEvent, searchQuery]);
 
   const totalGross = useMemo(() => {
-    return filteredAttendees
-      .filter((a) => a.status !== "void")
-      .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
-  }, [filteredAttendees]);
+    if (grossRevenueStat !== null) {
+      if (selectedEvent === "All") return grossRevenueStat;
+      const targetEv = events.find((e) => e.title === selectedEvent);
+      return targetEv ? grossByEventStat[targetEv.id] || 0 : 0;
+    }
+    return 0;
+  }, [grossRevenueStat, grossByEventStat, selectedEvent, events]);
 
   const checkedInCount = useMemo(() => {
     return filteredAttendees.filter((a) => a.status === "used").length;
@@ -1285,7 +1410,7 @@ function OrganizerDashboardContent() {
                     </select>
                     <input
                       required
-                      placeholder="CODE (e.g. EARLY20)"
+                      placeholder="Promo Code"
                       value={promoForm.code}
                       onChange={(e) => setPromoForm({ ...promoForm, code: e.target.value.toUpperCase() })}
                     />
@@ -1312,7 +1437,7 @@ function OrganizerDashboardContent() {
                     <input
                       type="number"
                       min={1}
-                      placeholder="Max uses (optional)"
+                      placeholder="Max Uses (optional)"
                       value={promoForm.maxUses}
                       onChange={(e) => setPromoForm({ ...promoForm, maxUses: e.target.value })}
                     />
@@ -1368,11 +1493,12 @@ function OrganizerDashboardContent() {
                     </select>
                     <input
                       required
-                      placeholder="REF CODE (e.g. DJMO10)"
+                      placeholder="Referral Code"
                       value={affForm.code}
                       onChange={(e) => setAffForm({ ...affForm, code: e.target.value.toUpperCase() })}
                     />
                     <input
+                      required
                       placeholder="Promoter Name"
                       value={affForm.promoterName}
                       onChange={(e) => setAffForm({ ...affForm, promoterName: e.target.value })}
@@ -1381,12 +1507,15 @@ function OrganizerDashboardContent() {
                       type="number"
                       min={0}
                       max={50}
+                      required
                       placeholder="Commission %"
                       value={affForm.commissionPct}
                       onChange={(e) => setAffForm({ ...affForm, commissionPct: e.target.value })}
                     />
                     <input
-                      placeholder="Promoter Phone (07...)"
+                      type="tel"
+                      required
+                      placeholder="Phone"
                       value={affForm.promoterPhone}
                       onChange={(e) => setAffForm({ ...affForm, promoterPhone: e.target.value })}
                     />
@@ -1450,17 +1579,17 @@ function OrganizerDashboardContent() {
                       onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })}
                     />
                     <input
-                      placeholder="Your name"
+                      placeholder="Full Name"
                       value={staffForm.fullName}
                       onChange={(e) => setStaffForm({ ...staffForm, fullName: e.target.value })}
                     />
                     <PasswordInput
-                      placeholder="Temp password (if new user)"
+                      placeholder="Temporary Password (optional)"
                       value={staffForm.password}
                       onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })}
                     />
                     <input
-                      placeholder="Gate name (e.g. VIP Gate A)"
+                      placeholder="Gate Name"
                       value={staffForm.gateName}
                       onChange={(e) => setStaffForm({ ...staffForm, gateName: e.target.value })}
                     />
@@ -1844,13 +1973,13 @@ function OrganizerDashboardContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                 <div>
                   <label className="block text-xs text-[var(--mute)] mb-1">
-                    Custom Background Video (optional MP4/WebM)
+                    Custom Background Video (optional)
                   </label>
                   <input
                     type="url"
                     value={newBgVideoUrl}
                     onChange={(e) => setNewBgVideoUrl(e.target.value)}
-                    placeholder="https://... or upload video"
+                    placeholder="Video URL (optional)"
                   />
                 </div>
                 <label className="btn ghost !text-xs cursor-pointer justify-center w-full">
@@ -1866,13 +1995,13 @@ function OrganizerDashboardContent() {
               </div>
               <div>
                 <label className="block text-xs text-[var(--mute)] mb-1">
-                  Promotional Video URL (optional: YouTube, Vimeo, or MP4)
+                  Promotional Video URL (optional)
                 </label>
                 <input
                   type="url"
                   value={newPromoVideoUrl}
                   onChange={(e) => setNewPromoVideoUrl(e.target.value)}
-                  placeholder="https://youtube.com/watch?v=... or https://.../promo.mp4"
+                  placeholder="Promotional Video URL (optional)"
                 />
               </div>
               <div>
@@ -2044,7 +2173,7 @@ function OrganizerDashboardContent() {
                         background_video_url: e.target.value,
                       })
                     }
-                    placeholder="https://... (optional)"
+                    placeholder="Video URL (optional)"
                   />
                 </div>
                 <div>
@@ -2250,12 +2379,12 @@ function OrganizerDashboardContent() {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <div>
                         <span className="text-[10px] text-[var(--mute)]">
-                          Anchor / Gate Price (KES, optional)
+                          Anchor / Gate Price (optional)
                         </span>
                         <input
                           type="number"
                           min={0}
-                          placeholder="e.g. 3000"
+                          placeholder="Anchor Price (optional)"
                           value={tier.compare_at_price_kes || ""}
                           onChange={(e) => {
                             const next = [...editTiers];
@@ -2276,7 +2405,7 @@ function OrganizerDashboardContent() {
                         <input
                           type="text"
                           maxLength={32}
-                          placeholder="e.g. Most Popular"
+                          placeholder="Conversion Badge (optional)"
                           value={tier.badge_text || ""}
                           onChange={(e) => {
                             const next = [...editTiers];
@@ -2336,40 +2465,80 @@ function OrganizerDashboardContent() {
               <h2 className="text-lg font-extrabold">Boost {boostTarget.title}</h2>
               <button
                 type="button"
-                onClick={() => setBoostTarget(null)}
+                onClick={() => {
+                  setBoostTarget(null);
+                  setBoostCheckoutId("");
+                  setBoostStage("idle");
+                  setBoostStatusMsg("");
+                }}
                 className="w-8 h-8 rounded-full border border-[var(--line)] bg-transparent text-[var(--ink)] flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleBoostEvent} className="space-y-3 text-xs">
-              <div>
-                <label className="block text-[var(--mute)] mb-1">Promotion Package</label>
-                <select
-                  value={boostPackage}
-                  onChange={(e) =>
-                    setBoostPackage(e.target.value as "boost" | "spotlight" | "takeover")
-                  }
+
+            {boostStage === "awaiting_pin" ? (
+              <div className="text-center space-y-4 py-2">
+                <div className="mpesa-pulse-ring mx-auto" />
+                <p className="text-xs text-[var(--mute)]">{boostStatusMsg}</p>
+                <button
+                  type="button"
+                  onClick={handleVerifyBoostMpesa}
+                  disabled={boostVerifyBusy}
+                  className="btn-secondary w-full justify-center text-xs"
                 >
-                  <option value="boost">Feed Boost (7 days)</option>
-                  <option value="spotlight">Featured Spotlight (14 days)</option>
-                  <option value="takeover">Homepage Takeover (30 days)</option>
-                </select>
+                  {boostVerifyBusy ? "Checking Safaricom…" : "Verify M-Pesa Status"}
+                </button>
               </div>
-              <div>
-                <label className="block text-[var(--mute)] mb-1">M-Pesa Phone Number</label>
-                <input
-                  type="tel"
-                  required
-                  placeholder="Phone"
-                  value={boostPhone}
-                  onChange={(e) => setBoostPhone(e.target.value)}
-                />
+            ) : boostStage === "paid" ? (
+              <div className="text-center space-y-3 py-2">
+                <p className="text-sm font-bold text-emerald-400">{boostStatusMsg}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBoostTarget(null);
+                    setBoostCheckoutId("");
+                    setBoostStage("idle");
+                    setBoostPhone("");
+                  }}
+                  className="btn w-full justify-center text-xs"
+                >
+                  Done
+                </button>
               </div>
-              <button type="submit" disabled={boosting} className="btn w-full justify-center font-bold">
-                {boosting ? "Processing, please check your phone to authorize…" : "Pay via M-Pesa & Boost"}
-              </button>
-            </form>
+            ) : (
+              <form onSubmit={handleBoostEvent} className="space-y-3 text-xs">
+                <div>
+                  <label className="block text-[var(--mute)] mb-1">Promotion Package</label>
+                  <select
+                    value={boostPackage}
+                    onChange={(e) =>
+                      setBoostPackage(e.target.value as "boost" | "spotlight" | "takeover")
+                    }
+                  >
+                    <option value="boost">Feed Boost (7 days)</option>
+                    <option value="spotlight">Featured Spotlight (14 days)</option>
+                    <option value="takeover">Homepage Takeover (30 days)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[var(--mute)] mb-1">Phone</label>
+                  <input
+                    type="tel"
+                    required
+                    placeholder="Phone"
+                    value={boostPhone}
+                    onChange={(e) => setBoostPhone(e.target.value)}
+                  />
+                </div>
+                {boostStatusMsg && (
+                  <p className="text-xs font-semibold text-red-400">{boostStatusMsg}</p>
+                )}
+                <button type="submit" disabled={boosting} className="btn w-full justify-center font-bold">
+                  {boosting ? "Sending STK Push…" : "Pay via M-Pesa & Boost"}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}

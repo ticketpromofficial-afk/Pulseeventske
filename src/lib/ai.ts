@@ -549,7 +549,8 @@ export async function discoverEventsWithAI(
 }
 
 export interface EventCopilotInput {
-  title: string;
+  prompt?: string;
+  title?: string;
   category?: string;
   county?: string;
   venue?: string;
@@ -561,6 +562,14 @@ export interface EventCopilotInput {
 
 export interface EventCopilotDraft {
   provider: AiProviderKind;
+  title: string;
+  slug: string;
+  category: string;
+  county: string;
+  venue: string;
+  eventFormat: "in_person" | "online" | "hybrid";
+  startsAt: string;
+  endsAt: string;
   description: string;
   highlights: string[];
   faqs: Array<{ question: string; answer: string }>;
@@ -575,29 +584,157 @@ export interface EventCopilotDraft {
   promoCaption: string;
 }
 
+function slugifyEventTitle(raw: string): string {
+  const base = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  return base || `ticketprom-event-${Date.now().toString(36).slice(-4)}`;
+}
+
+function inferCategoryFromText(text: string): string {
+  const lower = text.toLowerCase();
+  if (/(fest|carnival|weekender|blankets|koroga|sol fest)/.test(lower)) return "Festival";
+  if (/(conf|summit|tech|forum|hackathon|symposium|expo|workshop|masterclass)/.test(lower)) return "Conference";
+  if (/(comedy|standup|stand-up|improv|laugh|churchill)/.test(lower)) return "Comedy";
+  if (/(marathon|run|rugby|football|soccer|padel|golf|tournament|fitness|match|boxing)/.test(lower)) return "Sports";
+  if (/(nightlife|club|dj|amapiano|afrohouse|afro-house|techno|rave|afterparty)/.test(lower)) return "Nightlife";
+  if (/(party|parties|brunch|rooftop|poolside|day party|mixer|sunset)/.test(lower)) return "Parties";
+  if (/(food|culture|culinary|wine|tasting|nyama|art|gallery|film|theatre)/.test(lower)) return "Food and culture";
+  if (/(bus|shuttle|transfer|transport|sgr|safari)/.test(lower)) return "Transport";
+  if (/(webinar|livestream|virtual|online|zoom)/.test(lower)) return "Online";
+  return "Music";
+}
+
+function inferCountyAndCity(text: string): { county: string; cityLabel: string } {
+  const lower = text.toLowerCase();
+  if (lower.includes("diani") || lower.includes("ukunda") || lower.includes("kwale")) {
+    return { county: "Kwale", cityLabel: "Diani" };
+  }
+  if (lower.includes("mombasa") || lower.includes("nyali") || lower.includes("bamburi")) {
+    return { county: "Mombasa", cityLabel: "Mombasa" };
+  }
+  if (lower.includes("nakuru") || lower.includes("naivasha")) {
+    return { county: "Nakuru", cityLabel: lower.includes("naivasha") ? "Naivasha" : "Nakuru" };
+  }
+  if (lower.includes("kisumu")) {
+    return { county: "Kisumu", cityLabel: "Kisumu" };
+  }
+  if (lower.includes("eldoret") || lower.includes("uasin gishu")) {
+    return { county: "Uasin Gishu", cityLabel: "Eldoret" };
+  }
+  if (lower.includes("kilifi") || lower.includes("watamu") || lower.includes("malindi")) {
+    return { county: "Kilifi", cityLabel: "Kilifi" };
+  }
+  if (lower.includes("kiambu") || lower.includes("ruiru") || lower.includes("thika") || lower.includes("tigoni")) {
+    return { county: "Kiambu", cityLabel: "Kiambu" };
+  }
+  return { county: "Nairobi", cityLabel: "Nairobi" };
+}
+
+function inferDefaultSchedule(promptText: string, providedStartsAt?: string): { startsAt: string; endsAt: string } {
+  const toLocalIso = (d: Date) => {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  if (providedStartsAt && !Number.isNaN(new Date(providedStartsAt).getTime())) {
+    const start = new Date(providedStartsAt);
+    const end = new Date(start.getTime() + 5 * 60 * 60 * 1000);
+    return { startsAt: toLocalIso(start), endsAt: toLocalIso(end) };
+  }
+
+  const lower = promptText.toLowerCase();
+  const base = new Date();
+  let targetDay = 6; // Saturday default
+  if (lower.includes("friday")) targetDay = 5;
+  else if (lower.includes("sunday")) targetDay = 0;
+  else if (lower.includes("thursday")) targetDay = 4;
+
+  const delta = (targetDay - base.getDay() + 7) % 7 || 7;
+  base.setDate(base.getDate() + delta);
+
+  let hour = 19;
+  if (/(brunch|sunset|afternoon|day|rooftop)/.test(lower)) hour = 15;
+  if (/(conference|summit|workshop|marathon|morning)/.test(lower)) hour = 9;
+  base.setHours(hour, 0, 0, 0);
+
+  const end = new Date(base.getTime() + 5 * 60 * 60 * 1000);
+  return { startsAt: toLocalIso(base), endsAt: toLocalIso(end) };
+}
+
+function extractTitleFromPrompt(prompt: string): string {
+  const cleaned = prompt
+    .replace(/\b(create|make|add|generate|launch|event for)\b/gi, "")
+    .replace(/\b(tickets?|early bird|advance|vip|kes|ksh)\b.*$/i, "")
+    .replace(/\b(next|this)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b.*$/i, "")
+    .replace(/\s+at\s+[^,]+.*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[,.\-:\s]+|[,.\-:\s]+$/g, "");
+
+  if (cleaned.length >= 4) {
+    return cleaned
+      .slice(0, 72)
+      .replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  }
+  return "Nairobi Live Experience";
+}
+
 function heuristicEventDraft(input: EventCopilotInput): EventCopilotDraft {
-  const title = input.title.trim() || "Upcoming Kenya Experience";
-  const category = (input.category || "Music & Nightlife").trim();
-  const county = (input.county || "Nairobi").trim();
-  const venue = (input.venue || `${county} Premier Venue`).trim();
-  const isOnline = input.eventFormat === "online";
-  const isHybrid = input.eventFormat === "hybrid";
+  const promptText = (input.prompt || input.notes || input.title || "").trim();
+  const inferredTitle =
+    (input.title || "").trim() || extractTitleFromPrompt(promptText) || "Upcoming Kenya Experience";
+  const category = (input.category || "").trim() || inferCategoryFromText(`${inferredTitle} ${promptText}`);
+  const countyInfo = inferCountyAndCity(`${input.county || ""} ${input.venue || ""} ${promptText}`);
+  const county = (input.county || "").trim() || countyInfo.county;
+
+  const venueMatch = promptText.match(/\bat\s+([A-Za-z0-9 '&.-]{3,42}?)(?:,|\.| next\b| this\b| on\b| from\b| tickets?\b| early\b| vip\b| kes\b|$)/i);
+  const venue =
+    (input.venue || "").trim() ||
+    (venueMatch?.[1]?.trim() ? venueMatch[1].trim() : `${countyInfo.cityLabel} Premier Venue`);
+
+  const inferredFormat: "in_person" | "online" | "hybrid" =
+    input.eventFormat ||
+    (/\bhybrid\b/i.test(promptText)
+      ? "hybrid"
+      : /\b(online|webinar|livestream|virtual)\b/i.test(promptText)
+      ? "online"
+      : "in_person");
+
+  const isOnline = inferredFormat === "online";
+  const isHybrid = inferredFormat === "hybrid";
+
+  const priceMatches = Array.from(promptText.matchAll(/\b(\d{3,6})\b/g)).map((m) => Number(m[1]));
+  const lowestPromptPrice =
+    priceMatches.length > 0 ? Math.min(...priceMatches.filter((n) => n >= 100 && n <= 250000)) : NaN;
+  const freeMentioned = /\bfree\b/i.test(promptText);
 
   const basePrice =
     typeof input.priceHintKes === "number" && input.priceHintKes >= 0
       ? Math.round(input.priceHintKes)
-      : category.toLowerCase().includes("tech")
+      : freeMentioned
+      ? 0
+      : Number.isFinite(lowestPromptPrice)
+      ? Math.round(lowestPromptPrice)
+      : category === "Conference"
       ? 2000
-      : category.toLowerCase().includes("sport")
+      : category === "Sports"
       ? 1200
       : 1500;
 
   const isFree = basePrice === 0;
-  const notePart = input.notes?.trim() ? ` ${input.notes.trim()}` : "";
+  const schedule = inferDefaultSchedule(promptText, input.startsAt);
+  const slug = slugifyEventTitle(`${inferredTitle}-${county}`);
+  const notePart =
+    input.notes?.trim() && input.notes.trim() !== inferredTitle
+      ? ` ${input.notes.trim()}`
+      : "";
 
   const description = isOnline
-    ? `Join ${title} live from anywhere in Kenya and beyond.${notePart} Lock in your instant digital access link via M-Pesa STK Push in seconds.`
-    : `Experience ${title} at ${venue}, ${county} — curated for high-energy connection, crisp production, and smooth entry.${notePart} Book via M-Pesa and get your QR pass delivered straight to your phone and email.`;
+    ? `Join ${inferredTitle} live from anywhere in Kenya and beyond.${notePart} Lock in your instant digital access link via M-Pesa STK Push in seconds.`
+    : `Experience ${inferredTitle} at ${venue}, ${county} — curated for high-energy connection, crisp production, and smooth entry.${notePart} Book via M-Pesa and get your QR pass delivered straight to your phone and email.`;
 
   const highlights = isOnline
     ? [
@@ -631,6 +768,11 @@ function heuristicEventDraft(input: EventCopilotInput): EventCopilotDraft {
     ? "Sign into your stream link 10 minutes early using the button in your confirmation email or Order Hub."
     : `Gates open 45 minutes before showtime at ${venue}. Keep your QR brightness up for 2-second scan entry.`;
 
+  const maxPromptPrice =
+    priceMatches.length > 1
+      ? Math.max(...priceMatches.filter((n) => n >= basePrice && n <= 250000))
+      : 0;
+
   const suggestedTiers = isFree
     ? [
         {
@@ -651,33 +793,49 @@ function heuristicEventDraft(input: EventCopilotInput): EventCopilotDraft {
     : [
         {
           name: "Early Bird",
-          price_kes: Math.max(300, Math.round(basePrice * 0.7 / 50) * 50),
-          compare_at_price_kes: basePrice,
+          price_kes: basePrice,
+          compare_at_price_kes: Math.round((basePrice * 1.35) / 50) * 50,
           badge_text: "Limited",
           capacity: 100,
         },
         {
           name: "Regular Advance",
-          price_kes: basePrice,
-          compare_at_price_kes: Math.round((basePrice * 1.25) / 50) * 50,
-          badge_text: "Popular",
+          price_kes: Math.round((basePrice * 1.35) / 50) * 50,
+          compare_at_price_kes: Math.round((basePrice * 1.65) / 50) * 50,
+          badge_text: "Most Popular",
           capacity: 250,
         },
         {
           name: "VIP Experience",
-          price_kes: Math.round((basePrice * 2) / 100) * 100,
-          compare_at_price_kes: Math.round((basePrice * 2.5) / 100) * 100,
+          price_kes:
+            maxPromptPrice > basePrice
+              ? maxPromptPrice
+              : Math.round((basePrice * 2.2) / 100) * 100,
+          compare_at_price_kes:
+            maxPromptPrice > basePrice
+              ? Math.round((maxPromptPrice * 1.25) / 100) * 100
+              : Math.round((basePrice * 2.8) / 100) * 100,
           badge_text: "VIP",
           capacity: 60,
         },
       ];
 
-  const promoCaption = `🎟️ ${title} is happening in ${isOnline ? "Online" : `${venue}, ${county}`}! Passes start from ${
+  const promoCaption = `🎟️ ${inferredTitle} is happening in ${
+    isOnline ? "Online" : `${venue}, ${county}`
+  }! Passes start from ${
     isFree ? "FREE" : `KES ${suggestedTiers[0].price_kes.toLocaleString()}`
   } via instant M-Pesa checkout on TicketProm. Grab Early Bird before prices jump!`;
 
   return {
     provider: "builtin",
+    title: inferredTitle,
+    slug,
+    category,
+    county,
+    venue,
+    eventFormat: inferredFormat,
+    startsAt: schedule.startsAt,
+    endsAt: schedule.endsAt,
     description,
     highlights,
     faqs,
@@ -688,7 +846,7 @@ function heuristicEventDraft(input: EventCopilotInput): EventCopilotDraft {
 }
 
 /**
- * Generates high-converting Kenyan event copy, FAQs, gate notes, and anchored KES tier pricing.
+ * Generates a complete Kenyan event draft (metadata, schedule, copy, FAQs, gate notes, and KES tiers).
  */
 export async function generateEventDraftWithAI(
   input: EventCopilotInput
@@ -699,9 +857,9 @@ export async function generateEventDraftWithAI(
     return fallback;
   }
 
-  const llm = await callStructuredLLM<Omit<EventCopilotDraft, "provider">>({
+  const llm = await callStructuredLLM<Partial<Omit<EventCopilotDraft, "provider">>>({
     systemPrompt:
-      "You are an expert Kenyan live-events marketer & pricing strategist. Given basic event details, generate strictly valid JSON with keys: description (2-3 crisp sentences, avoid fluff or clichés), highlights (3 short strings), faqs (2-3 objects {question, answer}), gateInstructions (1 short sentence), suggestedTiers (2-3 objects {name, price_kes, compare_at_price_kes, badge_text, capacity} in KES integers), promoCaption (short WhatsApp/X share copy).",
+      "You are an expert Kenyan live-events producer & pricing strategist. Given a prompt or event fields, generate strictly valid JSON with keys: title (string <= 72 chars), slug (lowercase kebab-case), category (one of Music, Festival, Conference, Parties, Nightlife, Sports, Comedy, Transport, Online, Food and culture, Other), county (Kenyan county e.g. Nairobi, Mombasa, Kwale, Nakuru, Kisumu, Kiambu, Uasin Gishu, Kilifi), venue, eventFormat ('in_person' | 'online' | 'hybrid'), description (2-3 crisp conversion sentences), highlights (3 short strings), faqs (2-3 objects {question, answer}), gateInstructions (1 short sentence), suggestedTiers (2-3 objects {name, price_kes, compare_at_price_kes, badge_text, capacity} in KES integers), promoCaption (short WhatsApp share copy).",
     userPrompt: JSON.stringify(input),
   });
 
@@ -711,6 +869,17 @@ export async function generateEventDraftWithAI(
 
   return {
     provider: status.provider,
+    title: String(llm.title || fallback.title).slice(0, 72),
+    slug: slugifyEventTitle(String(llm.slug || llm.title || fallback.slug)),
+    category: String(llm.category || fallback.category).slice(0, 40),
+    county: String(llm.county || fallback.county).slice(0, 40),
+    venue: String(llm.venue || fallback.venue).slice(0, 80),
+    eventFormat:
+      llm.eventFormat === "online" || llm.eventFormat === "hybrid" || llm.eventFormat === "in_person"
+        ? llm.eventFormat
+        : fallback.eventFormat,
+    startsAt: fallback.startsAt,
+    endsAt: fallback.endsAt,
     description: String(llm.description).slice(0, 1200),
     highlights: Array.isArray(llm.highlights) && llm.highlights.length > 0
       ? llm.highlights.slice(0, 5).map((h) => String(h).slice(0, 160))

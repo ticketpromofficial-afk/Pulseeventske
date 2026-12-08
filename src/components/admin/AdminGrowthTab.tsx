@@ -526,9 +526,9 @@ export default function AdminGrowthTab({
                 />
               </div>
               <div>
-                <label className="block text-xs text-[var(--mute)] mb-1">M-Pesa B2C Ref (if sent)</label>
+                <label className="block text-xs text-[var(--mute)] mb-1">M-Pesa B2C Ref (optional)</label>
                 <input
-                  placeholder="Optional receipt"
+                  placeholder="Receipt (optional)"
                   value={payRef}
                   onChange={(e) => setPayRef(e.target.value.toUpperCase())}
                   className="font-mono"

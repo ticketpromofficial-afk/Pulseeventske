@@ -94,24 +94,19 @@ export default function EventCard({ event, savedIds, onToggleSave }: EventCardPr
   return (
     <article className="card group relative flex flex-col h-full overflow-hidden hover:border-[var(--ink)]/40 transition-all duration-200">
       <div className="kenya-ribbon" />
-      <div className="h-44 sm:h-48 relative overflow-hidden flex items-end justify-between p-4 kenya-flag-cover">
+      <div
+        className={`h-56 sm:h-60 relative overflow-hidden flex items-end justify-between p-4 ${
+          safePoster ? "" : "kenya-flag-cover"
+        }`}
+      >
         {safePoster && (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={safePoster}
-              alt={event.title}
-              loading="lazy"
-              className="absolute inset-0 w-full h-full object-contain z-[1]"
-            />
-            <div
-              className="absolute inset-x-0 bottom-0 h-16 z-[2] pointer-events-none"
-              style={{
-                background:
-                  "linear-gradient(to bottom, transparent 0%, var(--card) 100%)",
-              }}
-            />
-          </>
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={safePoster}
+            alt={event.title}
+            loading="lazy"
+            className="absolute inset-0 w-full h-full object-cover object-[center_22%] z-[1] block"
+          />
         )}
         <button
           type="button"

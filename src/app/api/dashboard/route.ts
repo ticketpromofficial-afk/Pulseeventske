@@ -102,7 +102,7 @@ export async function GET() {
       .limit(500),
     supabaseAdmin
       .from("orders")
-      .select("id, event_id, amount_kes, service_fee_kes, status, recovery_sent_at")
+      .select("id, event_id, amount_kes, service_fee_kes, status, mpesa_receipt, recovery_sent_at")
       .in("event_id", eventIds)
       .eq("order_type", "ticket"),
     supabaseAdmin
@@ -148,43 +148,62 @@ export async function GET() {
       .in("event_id", eventIds),
   ]);
 
+  const isSyntheticReceipt = (r?: string | null) =>
+    Boolean(r && (/^SIM/i.test(r) || /^ADM\d+KE$/i.test(r)));
+
   const tickets = ticketsRes.data || [];
   const allTicketOrders = allOrdersRes.data || [];
-  const paidOrders = allTicketOrders.filter((o) => o.status === "paid");
+  const paidOrders = allTicketOrders.filter(
+    (o) =>
+      o.status === "paid" &&
+      !isSyntheticReceipt((o as { mpesa_receipt?: string | null }).mpesa_receipt)
+  );
   const abandonedOrders = allTicketOrders.filter(
     (o) => o.status === "expired" || o.status === "failed"
   );
   const waitlistRows = waitlistRes.data || [];
   const payouts = payoutsRes.data || [];
 
-  const attendees = tickets.map((t) => {
-    const ev = (Array.isArray(t.events) ? t.events[0] : t.events) as { title?: string } | null;
-    const tier = (Array.isArray(t.ticket_tiers) ? t.ticket_tiers[0] : t.ticket_tiers) as { name?: string; price_kes?: number } | null;
-    const ord = (Array.isArray(t.orders) ? t.orders[0] : t.orders) as { mpesa_receipt?: string; amount_kes?: number; buyer_name?: string } | null;
-    return {
-      id: t.id,
-      code: t.code,
-      name: t.attendee_name || ord?.buyer_name || "Guest Attendee",
-      phone: t.phone,
-      eventId: t.event_id,
-      event: ev?.title || "Event",
-      tier: tier?.name || "General",
-      seatLabel: t.seat_label || null,
-      scansUsed: t.scans_used || 0,
-      maxScans: t.max_scans || 1,
-      amount: tier?.price_kes ?? 0,
-      receipt: ord?.mpesa_receipt || "N/A",
-      status: t.status,
-      usedAt: t.used_at,
-      date: t.created_at,
-    };
-  });
+  const attendees = tickets
+    .filter((t) => {
+      const ord = (Array.isArray(t.orders) ? t.orders[0] : t.orders) as {
+        mpesa_receipt?: string;
+      } | null;
+      return !isSyntheticReceipt(ord?.mpesa_receipt);
+    })
+    .map((t) => {
+      const ev = (Array.isArray(t.events) ? t.events[0] : t.events) as { title?: string } | null;
+      const tier = (Array.isArray(t.ticket_tiers) ? t.ticket_tiers[0] : t.ticket_tiers) as { name?: string; price_kes?: number } | null;
+      const ord = (Array.isArray(t.orders) ? t.orders[0] : t.orders) as { mpesa_receipt?: string; amount_kes?: number; buyer_name?: string } | null;
+      return {
+        id: t.id,
+        code: t.code,
+        name: t.attendee_name || ord?.buyer_name || "Guest Attendee",
+        phone: t.phone,
+        eventId: t.event_id,
+        event: ev?.title || "Event",
+        tier: tier?.name || "General",
+        seatLabel: t.seat_label || null,
+        scansUsed: t.scans_used || 0,
+        maxScans: t.max_scans || 1,
+        amount: tier?.price_kes ?? 0,
+        receipt: ord?.mpesa_receipt || "N/A",
+        status: t.status,
+        usedAt: t.used_at,
+        date: t.created_at,
+      };
+    });
 
-  // Accurate net revenue computed directly from paid orders
+  // Accurate net revenue computed directly from real paid ticket orders
   const grossRevenueKes = paidOrders.reduce(
     (sum, o) => sum + (Number(o.amount_kes) || 0),
     0
   );
+  const grossByEvent: Record<string, number> = {};
+  for (const o of paidOrders) {
+    if (!o.event_id) continue;
+    grossByEvent[o.event_id] = (grossByEvent[o.event_id] || 0) + (Number(o.amount_kes) || 0);
+  }
   const totalFeeKes = paidOrders.reduce(
     (sum, o) =>
       sum +
@@ -235,6 +254,7 @@ export async function GET() {
     stats: {
       grossRevenueKes,
       netRevenueKes: Math.max(0, grossRevenueKes - totalFeeKes),
+      grossByEvent,
       totalSold: nonVoidCount,
       checkedInCount: attendees.filter((a) => a.status === "used" || a.scansUsed > 0).length,
       activePromos: (events || []).filter((e) => Number(e.promo_level) > 0).length,

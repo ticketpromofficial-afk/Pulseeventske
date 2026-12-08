@@ -140,8 +140,9 @@ export function normalizeKenyanPhone(input: string): {
 interface InMemoryOrder {
   orderId: string;
   checkoutRequestId: string;
-  orderType?: "ticket" | "promotion" | "sponsorship";
+  orderType?: "ticket" | "promotion" | "sponsorship" | "resale";
   sponsorshipId?: string;
+  resaleListingId?: string;
   phone: string;
   amount: number;
   quantity?: number;

@@ -30,7 +30,7 @@ export async function GET() {
       .order("created_at", { ascending: false }),
     supabaseAdmin
       .from("orders")
-      .select("id, order_type, amount_kes, status, created_at, event_id")
+      .select("id, order_type, amount_kes, status, mpesa_receipt, created_at, event_id")
       .order("created_at", { ascending: false })
       .limit(500),
     supabaseAdmin
@@ -58,12 +58,23 @@ export async function GET() {
   const tickets = ticketsRes.data || [];
   const promos = promosRes.data || [];
 
-  const paidOrders = orders.filter((o) => o.status === "paid");
-  const ticketRevenueKes = paidOrders
-    .filter((o) => o.order_type !== "promotion")
+  const isSyntheticReceipt = (r?: string | null) =>
+    Boolean(r && (/^SIM/i.test(r) || /^ADM\d+KE$/i.test(r)));
+
+  const verifiedPaidOrders = orders.filter(
+    (o) => o.status === "paid" && !isSyntheticReceipt((o as { mpesa_receipt?: string | null }).mpesa_receipt)
+  );
+  const ticketRevenueKes = verifiedPaidOrders
+    .filter((o) => !o.order_type || o.order_type === "ticket")
     .reduce((sum, o) => sum + (Number(o.amount_kes) || 0), 0);
-  const promoRevenueKes = paidOrders
+  const promoRevenueKes = verifiedPaidOrders
     .filter((o) => o.order_type === "promotion")
+    .reduce((sum, o) => sum + (Number(o.amount_kes) || 0), 0);
+  const sponsorshipRevenueKes = verifiedPaidOrders
+    .filter((o) => o.order_type === "sponsorship")
+    .reduce((sum, o) => sum + (Number(o.amount_kes) || 0), 0);
+  const resaleRevenueKes = verifiedPaidOrders
+    .filter((o) => o.order_type === "resale")
     .reduce((sum, o) => sum + (Number(o.amount_kes) || 0), 0);
 
   const pendingReviews = events.filter((e) => e.status === "pending_review");
@@ -89,9 +100,12 @@ export async function GET() {
     success: true,
     readiness,
     kpis: {
-      grossRevenueKes: ticketRevenueKes + promoRevenueKes,
+      grossRevenueKes:
+        ticketRevenueKes + promoRevenueKes + sponsorshipRevenueKes + resaleRevenueKes,
       ticketRevenueKes,
       promoRevenueKes,
+      sponsorshipRevenueKes,
+      resaleRevenueKes,
       totalTicketsIssued: tickets.length,
       checkedInCount,
       validCount,

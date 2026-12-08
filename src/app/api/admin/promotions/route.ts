@@ -66,3 +66,33 @@ export async function PATCH(req: NextRequest) {
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 });
 }
+
+export async function DELETE(req: NextRequest) {
+  const guard = await requireRole(["admin"]);
+  if (guard.errorResponse) return guard.errorResponse;
+
+  if (!supabaseAdmin) {
+    return NextResponse.json({ error: "Supabase not configured" }, { status: 500 });
+  }
+
+  const id = req.nextUrl.searchParams.get("id")?.trim();
+  if (!id) {
+    return NextResponse.json({ error: "Promotion id is required" }, { status: 400 });
+  }
+
+  const { error } = await supabaseAdmin.from("promotions").delete().eq("id", id);
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  await logAudit({
+    actorId: guard.auth.user.id,
+    actorEmail: guard.auth.user.email,
+    action: "promotion.deleted",
+    entityType: "promotion",
+    entityId: id,
+    req,
+  });
+
+  return NextResponse.json({ success: true, deletedId: id });
+}

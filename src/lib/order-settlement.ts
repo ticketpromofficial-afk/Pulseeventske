@@ -7,6 +7,8 @@ import {
 } from "@/lib/tickets";
 import {
   recordNotificationLog,
+  sendGiftPassEmail,
+  sendGiftPassSMS,
   sendOrderConfirmationEmail,
   sendTicketSMS,
 } from "@/lib/notifications";
@@ -29,13 +31,24 @@ export async function issueTicketsForPaidOrder(params: {
 }): Promise<IssuedTicketSummary[]> {
   if (!supabaseAdmin) return [];
 
-  const { data: order } = await supabaseAdmin
+  let { data: order, error: orderFetchErr } = await supabaseAdmin
     .from("orders")
     .select(
-      "id, event_id, tier_id, quantity, amount_kes, phone, buyer_name, buyer_email, order_type, promo_code, affiliate_code, events(title, venue, starts_at, event_format, stream_url)"
+      "id, event_id, tier_id, quantity, amount_kes, phone, buyer_name, buyer_email, order_type, promo_code, affiliate_code, is_gift, gift_recipient_name, gift_recipient_phone, gift_recipient_email, gift_message, events(title, venue, starts_at, event_format, stream_url)"
     )
     .eq("id", params.orderId)
     .maybeSingle();
+
+  if (orderFetchErr && /column|does not exist/i.test(orderFetchErr.message || "")) {
+    const legacy = await supabaseAdmin
+      .from("orders")
+      .select(
+        "id, event_id, tier_id, quantity, amount_kes, phone, buyer_name, buyer_email, order_type, promo_code, affiliate_code, events(title, venue, starts_at, event_format, stream_url)"
+      )
+      .eq("id", params.orderId)
+      .maybeSingle();
+    order = legacy.data as typeof order;
+  }
 
   if (!order || order.order_type === "promotion") {
     return [];
@@ -127,23 +140,48 @@ export async function issueTicketsForPaidOrder(params: {
     }
   }
 
-  const rows = buildTicketEntitlements({
+  const isGift = Boolean(order.is_gift && order.gift_recipient_phone);
+  const holderPhone = isGift ? order.gift_recipient_phone! : order.phone;
+  const holderName = isGift
+    ? order.gift_recipient_name || "Guest"
+    : order.buyer_name;
+  const holderEmail = isGift
+    ? order.gift_recipient_email || null
+    : order.buyer_email;
+
+  const baseRows = buildTicketEntitlements({
     orderId: order.id,
     eventId: order.event_id,
     tierId: order.tier_id || pricedItems[0]?.tierId,
-    phone: order.phone,
-    buyerName: order.buyer_name,
-    buyerEmail: order.buyer_email,
+    phone: holderPhone,
+    buyerName: holderName,
+    buyerEmail: holderEmail,
     pricedItems,
   });
 
-  if (rows.length === 0) return [];
+  if (baseRows.length === 0) return [];
 
-  const { error: insertErr } = await supabaseAdmin.from("tickets").insert(rows);
+  const rowsToInsert = isGift
+    ? baseRows.map((r) => ({
+        ...r,
+        is_gift: true,
+        gifted_by_name: order.buyer_name || "A friend",
+        gift_message: order.gift_message || null,
+      }))
+    : baseRows;
+
+  let { error: insertErr } = await supabaseAdmin
+    .from("tickets")
+    .insert(rowsToInsert);
+  if (insertErr && /column|does not exist/i.test(insertErr.message || "")) {
+    const retry = await supabaseAdmin.from("tickets").insert(baseRows);
+    insertErr = retry.error;
+  }
   if (insertErr) {
     console.error("Failed to insert tickets for order:", order.id, insertErr);
     return [];
   }
+  const rows = baseRows;
 
   if (order.promo_code || order.affiliate_code) {
     await supabaseAdmin.rpc("increment_promo_and_affiliate", {
@@ -184,17 +222,46 @@ export async function issueTicketsForPaidOrder(params: {
     passUrl: rows.length > 1 ? orderUrl : undefined,
   };
 
-  sendTicketSMS(smsPayload)
-    .then((res) =>
-      recordNotificationLog({
-        orderId: order.id,
-        channel: "sms",
-        recipient: order.phone,
-        payload: smsPayload,
-        result: res,
-      })
-    )
-    .catch(() => {});
+  if (isGift && order.gift_recipient_phone) {
+    const firstPassUrl = `${baseUrl}${buildTicketPassPath(rows[0].code)}`;
+    sendGiftPassSMS({
+      phone: order.gift_recipient_phone,
+      recipientName: order.gift_recipient_name,
+      giftedByName: order.buyer_name,
+      eventTitle,
+      tierName: tierSummary,
+      ticketCode: rows[0].code,
+      giftMessage: order.gift_message,
+      passUrl: rows.length > 1 ? orderUrl : firstPassUrl,
+    }).catch(() => {});
+
+    if (order.gift_recipient_email) {
+      sendGiftPassEmail({
+        toEmail: order.gift_recipient_email,
+        recipientName: order.gift_recipient_name,
+        giftedByName: order.buyer_name,
+        eventTitle,
+        venue,
+        dateLabel,
+        tierName: tierSummary,
+        ticketCode: rows[0].code,
+        giftMessage: order.gift_message,
+        passUrl: firstPassUrl,
+      }).catch(() => {});
+    }
+  } else {
+    sendTicketSMS(smsPayload)
+      .then((res) =>
+        recordNotificationLog({
+          orderId: order.id,
+          channel: "sms",
+          recipient: order.phone,
+          payload: smsPayload,
+          result: res,
+        })
+      )
+      .catch(() => {});
+  }
 
   if (order.buyer_email) {
     const tierNameById = new Map(pricedItems.map((p) => [p.tierId, p.tierName]));

@@ -15,8 +15,10 @@ import {
   Calendar,
   Sparkles,
   Smartphone,
+  Gift,
 } from "lucide-react";
 import { formatKES } from "@/lib/format";
+import { validateEmail, validatePersonName, validatePhone } from "@/lib/form-validation";
 import type { PublicEvent, PublicTier } from "@/lib/events-data";
 import {
   computeCheckoutTotals,
@@ -52,17 +54,8 @@ export default function EventCheckoutClient({
     [event.tiers]
   );
 
-  const firstAvailableIdx = useMemo(() => {
-    const idx = tiers.findIndex((t) => t.l > 0);
-    return idx >= 0 ? idx : 0;
-  }, [tiers]);
-
-  // Multi-tier cart: key = tier.id || tier.n -> unit quantity
-  const [cart, setCart] = useState<Record<string, number>>(() => {
-    const first = tiers[firstAvailableIdx];
-    if (!first || first.l <= 0) return {};
-    return { [first.id || first.n]: Math.max(1, first.minQuantity || 1) };
-  });
+  // Multi-tier cart starts empty so the checkout form stays hidden until the buyer selects or adds passes
+  const [cart, setCart] = useState<Record<string, number>>({});
 
   // Sold-out waitlist target tier index
   const [waitlistTierIdx, setWaitlistTierIdx] = useState<number | null>(() =>
@@ -72,6 +65,11 @@ export default function EventCheckoutClient({
   const [phone, setPhone] = useState("");
   const [buyerName, setBuyerName] = useState("");
   const [buyerEmail, setBuyerEmail] = useState("");
+  const [isGift, setIsGift] = useState(false);
+  const [giftRecipientName, setGiftRecipientName] = useState("");
+  const [giftRecipientPhone, setGiftRecipientPhone] = useState("");
+  const [giftRecipientEmail, setGiftRecipientEmail] = useState("");
+  const [giftMessage, setGiftMessage] = useState("");
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState<{
     code: string;
@@ -192,6 +190,7 @@ export default function EventCheckoutClient({
     const key = tier.id || tier.n;
     const maxAllowed = Math.min(tier.maxQuantity || 20, tier.l);
     const clamped = Math.max(0, Math.min(maxAllowed, nextQty));
+    const wasEmpty = totalUnits === 0;
     setCart((prev) => {
       const next = { ...prev };
       if (clamped <= 0) {
@@ -205,6 +204,11 @@ export default function EventCheckoutClient({
     setWaitlistTierIdx(null);
     setAppliedPromo(null);
     setPromoMsg("");
+    if (wasEmpty && clamped > 0) {
+      requestAnimationFrame(() => {
+        checkoutBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+    }
   };
 
   const applyPromo = async () => {
@@ -240,6 +244,16 @@ export default function EventCheckoutClient({
 
   const handleJoinWaitlist = async (e: React.FormEvent) => {
     e.preventDefault();
+    const waitNameCheck = validatePersonName(waitName, { required: false, label: "Full Name" });
+    if (!waitNameCheck.valid) {
+      setWaitMsg(waitNameCheck.error || "Enter a valid name.");
+      return;
+    }
+    const waitPhoneCheck = validatePhone(waitPhone, { required: true });
+    if (!waitPhoneCheck.valid || !waitPhoneCheck.normalized) {
+      setWaitMsg(waitPhoneCheck.error || "Enter a valid Kenyan mobile number.");
+      return;
+    }
     const targetTier =
       waitlistTierIdx !== null ? tiers[waitlistTierIdx] || tiers[0] : tiers[0];
     setWaitBusy(true);
@@ -251,8 +265,8 @@ export default function EventCheckoutClient({
         body: JSON.stringify({
           eventId: event.id,
           tierId: targetTier?.id,
-          phone: waitPhone,
-          fullName: waitName,
+          phone: waitPhoneCheck.normalized,
+          fullName: waitNameCheck.normalized || undefined,
         }),
       });
       const data = await res.json();
@@ -302,10 +316,46 @@ export default function EventCheckoutClient({
       return;
     }
 
-    const cleaned = phone.replace(/[\s-]/g, "");
-    if (!/^(\+?254|0)?[17]\d{8}$/.test(cleaned)) {
-      setErrMsg("Enter a valid Safaricom or Airtel number (e.g. 0712 345 678).");
+    const buyerNameCheck = validatePersonName(buyerName, { required: false, label: "Full Name" });
+    if (!buyerNameCheck.valid) {
+      setErrMsg(buyerNameCheck.error || "Enter a valid name.");
       return;
+    }
+    const buyerEmailCheck = validateEmail(buyerEmail, { required: true });
+    if (!buyerEmailCheck.valid || !buyerEmailCheck.normalized) {
+      setErrMsg(buyerEmailCheck.error || "Enter a valid email address for your QR pass.");
+      return;
+    }
+    const phoneCheck = validatePhone(phone, { required: true });
+    if (!phoneCheck.valid || !phoneCheck.normalized) {
+      setErrMsg(phoneCheck.error || "Enter a valid Kenyan mobile number.");
+      return;
+    }
+    const cleaned = phoneCheck.normalized;
+
+    let cleanedGiftPhone = "";
+    let cleanGiftEmail = "";
+    if (isGift) {
+      const gNameCheck = validatePersonName(giftRecipientName, {
+        required: true,
+        label: "Recipient Name",
+      });
+      if (!gNameCheck.valid) {
+        setErrMsg(gNameCheck.error || "Enter the gift recipient's full name.");
+        return;
+      }
+      const gPhoneCheck = validatePhone(giftRecipientPhone, { required: true });
+      if (!gPhoneCheck.valid || !gPhoneCheck.normalized) {
+        setErrMsg(gPhoneCheck.error || "Enter a valid Kenyan mobile number for the gift recipient.");
+        return;
+      }
+      const gEmailCheck = validateEmail(giftRecipientEmail, { required: false });
+      if (!gEmailCheck.valid) {
+        setErrMsg(gEmailCheck.error || "Enter a valid recipient email address.");
+        return;
+      }
+      cleanedGiftPhone = gPhoneCheck.normalized;
+      cleanGiftEmail = gEmailCheck.normalized || "";
     }
 
     try {
@@ -343,8 +393,13 @@ export default function EventCheckoutClient({
                 quantity: l.qty,
               }))
             : undefined,
-          buyerName: buyerName.trim() || undefined,
-          buyerEmail: buyerEmail.trim() || undefined,
+          buyerName: buyerNameCheck.normalized || undefined,
+          buyerEmail: buyerEmailCheck.normalized,
+          isGift,
+          giftRecipientName: isGift ? giftRecipientName.trim() : undefined,
+          giftRecipientPhone: isGift ? cleanedGiftPhone : undefined,
+          giftRecipientEmail: isGift ? cleanGiftEmail || undefined : undefined,
+          giftMessage: isGift ? giftMessage.trim() || undefined : undefined,
           promoCode: appliedPromo?.code,
           affiliateCode: affiliateCode || undefined,
           accountRef: "TICKETPROM",
@@ -692,6 +747,7 @@ export default function EventCheckoutClient({
         </div>
       </section>
 
+      { (cartLines.length > 0 || (waitlistActive && Boolean(activeWaitlistTier)) || status !== "idle") && (
       <section ref={checkoutBoxRef}>
         <div className="card p-6 md:p-8 max-w-lg mx-auto w-full relative overflow-hidden shadow-md">
           <div className="kenya-ribbon absolute top-0 left-0 right-0" />
@@ -722,14 +778,14 @@ export default function EventCheckoutClient({
               </div>
               <input
                 type="text"
-                placeholder="Your name (optional)"
+                placeholder="Full Name (optional)"
                 value={waitName}
                 onChange={(e) => setWaitName(e.target.value)}
               />
               <input
                 type="tel"
                 required
-                placeholder="Kenyan phone (e.g. 0712 345 678)"
+                placeholder="Phone"
                 value={waitPhone}
                 onChange={(e) => setWaitPhone(e.target.value)}
               />
@@ -870,14 +926,14 @@ export default function EventCheckoutClient({
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                  Confirm M-Pesa Phone Number
+                  Phone
                 </label>
                 <input
                   type="tel"
                   required
                   inputMode="tel"
                   autoComplete="tel"
-                  placeholder="0712 345 678"
+                  placeholder="Phone"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                 />
@@ -913,9 +969,12 @@ export default function EventCheckoutClient({
             </form>
           ) : (
             <form onSubmit={handlePay} className="space-y-4 pt-2">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <div className="inline-flex items-center gap-2 mb-1">
+                  <h3 className="text-xl font-bold mb-1.5" style={{ fontFamily: "Syne" }}>
+                    Complete Checkout
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5 mb-2" aria-label="Payment methods">
                     <span className="inline-flex items-center justify-center rounded-md bg-white border border-black/10 px-2 py-0.5 h-6">
                       <Image
                         src="/brands/mpesa.svg"
@@ -926,9 +985,36 @@ export default function EventCheckoutClient({
                         className="h-4 w-auto object-contain"
                       />
                     </span>
-                    <h3 className="text-xl font-bold" style={{ fontFamily: "Syne" }}>
-                      Lipa na M-Pesa
-                    </h3>
+                    <span className="inline-flex items-center justify-center rounded-md bg-white border border-black/10 px-2 py-0.5 h-6" title="Visa (coming soon)">
+                      <Image
+                        src="/brands/visa.svg"
+                        alt="Visa"
+                        width={38}
+                        height={14}
+                        unoptimized
+                        className="h-3.5 w-auto object-contain"
+                      />
+                    </span>
+                    <span className="inline-flex items-center justify-center rounded-md bg-white border border-black/10 px-2 py-0.5 h-6" title="Mastercard (coming soon)">
+                      <Image
+                        src="/brands/mastercard.svg"
+                        alt="Mastercard"
+                        width={28}
+                        height={18}
+                        unoptimized
+                        className="h-4 w-auto object-contain"
+                      />
+                    </span>
+                    <span className="inline-flex items-center justify-center rounded-md bg-white border border-black/10 px-2 py-0.5 h-6" title="PayPal (coming soon)">
+                      <Image
+                        src="/brands/paypal.svg"
+                        alt="PayPal"
+                        width={54}
+                        height={16}
+                        unoptimized
+                        className="h-3.5 w-auto object-contain"
+                      />
+                    </span>
                   </div>
                   <p className="text-xs text-[var(--mute)]">
                     {cartLines.length > 0
@@ -1012,49 +1098,94 @@ export default function EventCheckoutClient({
                       {totals.serviceFeeKes > 0 ? formatKES(totals.serviceFeeKes) : "KES 0"}
                     </span>
                   </div>
-                  <div className="flex justify-between pt-1.5 border-t border-[var(--line)] font-extrabold text-sm text-[var(--ink)]">
-                    <span>Exact M-Pesa Charge</span>
-                    <span className="font-mono">
-                      {totals.buyerTotalKes > 0 ? formatKES(totals.buyerTotalKes) : "FREE"}
-                    </span>
-                  </div>
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                    Your Name (Optional)
+                    Full Name (optional)
                   </label>
                   <input
                     type="text"
                     value={buyerName}
                     onChange={(e) => setBuyerName(e.target.value)}
-                    placeholder="Printed on pass"
+                    placeholder="Full Name (optional)"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                    Email for Ticket Confirmation
+                    Email Address
                   </label>
                   <input
                     type="email"
+                    required
                     autoComplete="email"
-                    placeholder="you@example.com (QR + PDF copy)"
+                    placeholder="Email Address"
                     value={buyerEmail}
                     onChange={(e) => setBuyerEmail(e.target.value)}
                   />
                 </div>
               </div>
 
+              {/* Send as a Gift Toggle */}
+              <div className="p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] space-y-3">
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <span className="flex items-center gap-2 text-xs font-bold text-[var(--ink)]">
+                    <Gift className="w-4 h-4 text-[var(--a)]" />
+                    Send tickets as a gift
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={isGift}
+                    onChange={(e) => setIsGift(e.target.checked)}
+                    className="!w-4 !h-4 accent-[#006b3f]"
+                  />
+                </label>
+
+                {isGift && (
+                  <div className="space-y-2.5 pt-2 border-t border-[var(--line)]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        required={isGift}
+                        placeholder="Recipient Name"
+                        value={giftRecipientName}
+                        onChange={(e) => setGiftRecipientName(e.target.value)}
+                      />
+                      <input
+                        type="tel"
+                        required={isGift}
+                        placeholder="Recipient Phone"
+                        value={giftRecipientPhone}
+                        onChange={(e) => setGiftRecipientPhone(e.target.value)}
+                      />
+                    </div>
+                    <input
+                      type="email"
+                      placeholder="Recipient Email (optional)"
+                      value={giftRecipientEmail}
+                      onChange={(e) => setGiftRecipientEmail(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      maxLength={320}
+                      placeholder="Personal gift note (optional)"
+                      value={giftMessage}
+                      onChange={(e) => setGiftMessage(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                  Promo Code (Optional)
+                  Promo Code (optional)
                 </label>
                 <div className="flex gap-2">
                   <input
                     type="text"
-                    placeholder="e.g. NAIROBI20"
+                    placeholder="Promo Code (optional)"
                     value={promoInput}
                     onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
                     className="font-mono uppercase"
@@ -1074,14 +1205,14 @@ export default function EventCheckoutClient({
 
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                  M-Pesa Mobile Number
+                  Phone
                 </label>
                 <input
                   type="tel"
                   required
                   inputMode="tel"
                   autoComplete="tel"
-                  placeholder="0712 345 678 or 0110 123 456"
+                  placeholder="Phone"
                   value={phone}
                   onChange={(e) => {
                     setPhone(e.target.value);
@@ -1109,6 +1240,7 @@ export default function EventCheckoutClient({
           )}
         </div>
       </section>
+      )}
 
       {/* Sticky Mobile Checkout Bar */}
       {status === "idle" && !waitlistActive && cartLines.length > 0 && (

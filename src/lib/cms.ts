@@ -116,7 +116,7 @@ export const DEFAULT_CMS: SiteCmsData = {
     headlineHighlight: "unforgettable experiences",
     headlineSuffix: " starts here.",
     subtitle:
-      "Skip the queues. Discover standout concerts, cultural festivals, comedy shows, and industry gatherings across Kenya. Reserve your place in seconds and walk straight in from your phone.",
+      "Kenya's trusted stage for concerts and signature gatherings. Book official passes in seconds via M-Pesa with instant QR entry. Organizers sell out faster through protected resale and direct sponsor matching nationwide.",
     primaryCta: "Find events",
     secondaryCta: "List your event",
     announcementActive: false,
@@ -146,7 +146,7 @@ export const DEFAULT_CMS: SiteCmsData = {
       },
     ],
     contactEmail: "hello@ticketprom.co.ke",
-    contactPhone: "+254 700 000 000",
+    contactPhone: "",
     location: "Nairobi, Kenya",
   },
   footer: {
@@ -158,6 +158,7 @@ export const DEFAULT_CMS: SiteCmsData = {
       { label: "X", url: "https://x.com" },
       { label: "IG", url: "https://instagram.com" },
       { label: "TK", url: "https://tiktok.com" },
+      { label: "WA", url: "https://wa.me/13252024009" },
     ],
   },
   promo_packages: [
@@ -168,9 +169,9 @@ export const DEFAULT_CMS: SiteCmsData = {
       price_kes: 2000,
       duration_days: 7,
       features: [
-        "Top of its category for 7 days",
-        "Boosted badge",
-        "WhatsApp broadcast to fans",
+        "Pinned #1 in your event category for 7 days",
+        "High-trust Boosted Event badge on catalog cards",
+        "Direct WhatsApp broadcast to active buyers",
       ],
       active: true,
     },
@@ -181,9 +182,9 @@ export const DEFAULT_CMS: SiteCmsData = {
       price_kes: 5000,
       duration_days: 14,
       features: [
-        "Everything in Boost",
-        "Featured on the home page marquee",
-        "Social media ad campaign",
+        "Everything in Boost for 2 full weeks",
+        "Featured on the homepage hero marquee",
+        "Targeted social reel & email campaign push",
       ],
       active: true,
     },
@@ -194,9 +195,9 @@ export const DEFAULT_CMS: SiteCmsData = {
       price_kes: 15000,
       duration_days: 30,
       features: [
-        "Everything in Spotlight",
-        "Your event drives the 3D homepage",
-        "Influencer push and email blast",
+        "Everything in Spotlight for 30 days",
+        "Your poster powers the 3D homepage hero",
+        "Dedicated organizer concierge & influencer blast",
       ],
       active: true,
     },
@@ -291,15 +292,32 @@ export async function getSiteCms(): Promise<SiteCmsData> {
           merged.hero.headlineHighlight = DEFAULT_CMS.hero.headlineHighlight;
           merged.hero.headlineSuffix = DEFAULT_CMS.hero.headlineSuffix;
         }
-        if (merged.hero.subtitle?.startsWith("Great nights shouldn't")) {
+        if (
+          merged.hero.subtitle?.startsWith("Great nights shouldn't") ||
+          merged.hero.subtitle?.startsWith("Skip the queues.") ||
+          merged.hero.subtitle?.startsWith("Built for Kenya's biggest moments")
+        ) {
           merged.hero.subtitle = DEFAULT_CMS.hero.subtitle;
         }
       }
-      if (k === "about") merged.about = { ...DEFAULT_CMS.about, ...val };
+      if (k === "about") {
+        merged.about = { ...DEFAULT_CMS.about, ...val };
+        const cleanPhone = (merged.about.contactPhone || "").replace(/\s+/g, "");
+        if (cleanPhone === "+254700000000" || cleanPhone === "254700000000") {
+          merged.about.contactPhone = "";
+        }
+      }
       if (k === "footer") {
         merged.footer = { ...DEFAULT_CMS.footer, ...val };
         if (merged.footer.copyright === "© 2026 TicketProm. Nairobi, Kenya.") {
           merged.footer.copyright = DEFAULT_CMS.footer.copyright;
+        }
+        if (Array.isArray(merged.footer.socials)) {
+          merged.footer.socials = merged.footer.socials.map((item) =>
+            item?.url?.includes("254700000000")
+              ? { ...item, url: "https://wa.me/13252024009" }
+              : item
+          );
         }
       }
       if (k === "promo_packages" && Array.isArray(val)) {

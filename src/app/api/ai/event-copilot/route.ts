@@ -24,6 +24,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as {
+      prompt?: string;
       title?: string;
       category?: string;
       county?: string;
@@ -34,16 +35,18 @@ export async function POST(req: NextRequest) {
       priceHintKes?: number;
     };
 
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     const title = typeof body.title === "string" ? body.title.trim() : "";
-    if (title.length < 3) {
+    if (prompt.length < 3 && title.length < 3) {
       return NextResponse.json(
-        { error: "Enter an event title first so AI can draft copy and tiers." },
+        { error: "Describe the event in the AI prompt or enter an Event Title first." },
         { status: 400 }
       );
     }
 
     const draft = await generateEventDraftWithAI({
-      title,
+      prompt: prompt || undefined,
+      title: title || undefined,
       category: body.category,
       county: body.county,
       venue: body.venue,

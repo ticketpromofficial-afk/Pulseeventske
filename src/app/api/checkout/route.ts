@@ -49,6 +49,11 @@ export async function POST(req: NextRequest) {
       items: rawItems,
       buyerName,
       buyerEmail,
+      isGift = false,
+      giftRecipientName,
+      giftRecipientPhone,
+      giftRecipientEmail,
+      giftMessage,
       promoCode,
       affiliateCode,
       accountRef = "TICKETPROM",
@@ -85,6 +90,35 @@ export async function POST(req: NextRequest) {
         { error: "Please enter a valid email address." },
         { status: 400 }
       );
+    }
+
+    const giftActive = Boolean(isGift);
+    let cleanGiftPhone: string | null = null;
+    const cleanGiftName = giftRecipientName
+      ? String(giftRecipientName).trim().slice(0, 120)
+      : null;
+    const cleanGiftEmail = giftRecipientEmail
+      ? String(giftRecipientEmail).trim().toLowerCase().slice(0, 160)
+      : null;
+    const cleanGiftMessage = giftMessage
+      ? String(giftMessage).trim().slice(0, 320)
+      : null;
+
+    if (giftActive) {
+      const gNorm = normalizeKenyanPhone(String(giftRecipientPhone || ""));
+      if (!gNorm.isValid) {
+        return NextResponse.json(
+          { error: gNorm.error || "Enter a valid recipient Kenyan phone number for the gift." },
+          { status: 400 }
+        );
+      }
+      cleanGiftPhone = gNorm.phone;
+      if (cleanGiftEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanGiftEmail)) {
+        return NextResponse.json(
+          { error: "Enter a valid gift recipient email address." },
+          { status: 400 }
+        );
+      }
     }
 
     // Idempotency replay protection for existing orders
@@ -307,29 +341,56 @@ export async function POST(req: NextRequest) {
       let tickets: Array<{ code: string; accessToken: string }> = [];
 
       if (supabaseAdmin && isUuid(resolvedEventId) && isUuid(resolvedPrimaryTierId)) {
-        const { data: insertedOrder, error: orderErr } = await supabaseAdmin
+        const freePayload = {
+          buyer_id: auth?.user.id || null,
+          buyer_name: buyerName ? String(buyerName).slice(0, 120) : null,
+          buyer_email: cleanEmail,
+          event_id: resolvedEventId,
+          tier_id: resolvedPrimaryTierId,
+          order_type: "ticket",
+          quantity: totalUnits,
+          amount_kes: 0,
+          discount_kes: discountKes,
+          service_fee_kes: 0,
+          promo_code: appliedPromoCode || null,
+          affiliate_code: cleanAffiliateCode || null,
+          idempotency_key: idempotencyKey || null,
+          phone: norm.phone,
+          status: "pending",
+          checkout_request_id: freeCheckoutId,
+          expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+          ...(giftActive
+            ? {
+                is_gift: true,
+                gift_recipient_name: cleanGiftName,
+                gift_recipient_phone: cleanGiftPhone,
+                gift_recipient_email: cleanGiftEmail,
+                gift_message: cleanGiftMessage,
+              }
+            : {}),
+        };
+
+        let { data: insertedOrder, error: orderErr } = await supabaseAdmin
           .from("orders")
-          .insert({
-            buyer_id: auth?.user.id || null,
-            buyer_name: buyerName ? String(buyerName).slice(0, 120) : null,
-            buyer_email: cleanEmail,
-            event_id: resolvedEventId,
-            tier_id: resolvedPrimaryTierId,
-            order_type: "ticket",
-            quantity: totalUnits,
-            amount_kes: 0,
-            discount_kes: discountKes,
-            service_fee_kes: 0,
-            promo_code: appliedPromoCode || null,
-            affiliate_code: cleanAffiliateCode || null,
-            idempotency_key: idempotencyKey || null,
-            phone: norm.phone,
-            status: "pending",
-            checkout_request_id: freeCheckoutId,
-            expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
-          })
+          .insert(freePayload)
           .select("id")
           .single();
+
+        if (orderErr && /column|does not exist/i.test(orderErr.message || "")) {
+          const fallbackPayload = { ...freePayload } as Record<string, unknown>;
+          delete fallbackPayload.is_gift;
+          delete fallbackPayload.gift_recipient_name;
+          delete fallbackPayload.gift_recipient_phone;
+          delete fallbackPayload.gift_recipient_email;
+          delete fallbackPayload.gift_message;
+          const retry = await supabaseAdmin
+            .from("orders")
+            .insert(fallbackPayload)
+            .select("id")
+            .single();
+          insertedOrder = retry.data;
+          orderErr = retry.error;
+        }
 
         if (orderErr || !insertedOrder?.id) {
           if (reservationMade) {
@@ -481,29 +542,56 @@ export async function POST(req: NextRequest) {
     let dbOrderId = `ORD-${Date.now().toString(36).toUpperCase()}`;
 
     if (supabaseAdmin && isUuid(resolvedEventId) && isUuid(resolvedPrimaryTierId)) {
-      const { data: insertedOrder, error: orderErr } = await supabaseAdmin
+      const orderPayload = {
+        buyer_id: auth?.user.id || null,
+        buyer_name: buyerName ? String(buyerName).slice(0, 120) : null,
+        buyer_email: cleanEmail,
+        event_id: resolvedEventId,
+        tier_id: resolvedPrimaryTierId,
+        order_type: "ticket",
+        quantity: totalUnits,
+        amount_kes: resolvedAmount,
+        discount_kes: discountKes,
+        service_fee_kes: serviceFeeKes,
+        promo_code: appliedPromoCode || null,
+        affiliate_code: cleanAffiliateCode || null,
+        idempotency_key: idempotencyKey || null,
+        phone: norm.phone,
+        status: "pending",
+        checkout_request_id: checkoutRequestId,
+        expires_at: expiresAtIso,
+        ...(giftActive
+          ? {
+              is_gift: true,
+              gift_recipient_name: cleanGiftName,
+              gift_recipient_phone: cleanGiftPhone,
+              gift_recipient_email: cleanGiftEmail,
+              gift_message: cleanGiftMessage,
+            }
+          : {}),
+      };
+
+      let { data: insertedOrder, error: orderErr } = await supabaseAdmin
         .from("orders")
-        .insert({
-          buyer_id: auth?.user.id || null,
-          buyer_name: buyerName ? String(buyerName).slice(0, 120) : null,
-          buyer_email: cleanEmail,
-          event_id: resolvedEventId,
-          tier_id: resolvedPrimaryTierId,
-          order_type: "ticket",
-          quantity: totalUnits,
-          amount_kes: resolvedAmount,
-          discount_kes: discountKes,
-          service_fee_kes: serviceFeeKes,
-          promo_code: appliedPromoCode || null,
-          affiliate_code: cleanAffiliateCode || null,
-          idempotency_key: idempotencyKey || null,
-          phone: norm.phone,
-          status: "pending",
-          checkout_request_id: checkoutRequestId,
-          expires_at: expiresAtIso,
-        })
+        .insert(orderPayload)
         .select("id")
         .single();
+
+      if (orderErr && /column|does not exist/i.test(orderErr.message || "")) {
+        const fallbackPayload = { ...orderPayload } as Record<string, unknown>;
+        delete fallbackPayload.is_gift;
+        delete fallbackPayload.gift_recipient_name;
+        delete fallbackPayload.gift_recipient_phone;
+        delete fallbackPayload.gift_recipient_email;
+        delete fallbackPayload.gift_message;
+        const retry = await supabaseAdmin
+          .from("orders")
+          .insert(fallbackPayload)
+          .select("id")
+          .single();
+        insertedOrder = retry.data;
+        orderErr = retry.error;
+      }
 
       if (!orderErr && insertedOrder?.id) {
         dbOrderId = insertedOrder.id;

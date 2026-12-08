@@ -261,6 +261,30 @@ export default function AdminOrdersTab({
                     >
                       Daraja Log ({o.payment_events?.length || 0})
                     </button>
+                    {o.status !== "paid" && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!confirm(`Delete ${o.status} order (${formatKES(o.amount_kes)})?`)) {
+                            return;
+                          }
+                          const res = await fetch(
+                            `/api/admin/orders?id=${encodeURIComponent(o.id)}`,
+                            { method: "DELETE" }
+                          );
+                          const data = await res.json().catch(() => ({}));
+                          if (res.ok) {
+                            notify("Order removed.");
+                            await onRefresh();
+                          } else {
+                            notify(data.error || "Failed to remove order.");
+                          }
+                        }}
+                        className="btn ghost !min-h-0 !py-1 !px-2.5 !text-[10px]"
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

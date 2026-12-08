@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { DEFAULT_CMS, type SiteCmsData } from "@/lib/cms";
 import BrandLogo from "./BrandLogo";
+import SocialIcons from "./SocialIcons";
 
 export default function Footer({ initialCms }: { initialCms?: SiteCmsData }) {
   const [cms, setCms] = useState<SiteCmsData>(initialCms || DEFAULT_CMS);
@@ -80,21 +81,19 @@ export default function Footer({ initialCms }: { initialCms?: SiteCmsData }) {
           </h4>
           <p className="text-sm text-[var(--mute)] leading-relaxed">
             {cms.about.contactEmail}
-            <br />
-            {cms.about.contactPhone}
+            {cms.about.contactPhone ? (
+              <>
+                <br />
+                {cms.about.contactPhone}
+              </>
+            ) : null}
           </p>
-          <div className="flex gap-3 mt-4">
-            {cms.footer.socials.map((s) => (
-              <a
-                key={s.label}
-                href={s.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-8 h-8 rounded-full border border-[var(--line)] bg-[var(--bg)] flex items-center justify-center text-xs font-semibold text-[var(--mute)] hover:border-[var(--ink)] hover:text-[var(--ink)] transition-colors no-underline"
-              >
-                {s.label}
-              </a>
-            ))}
+          <div className="mt-4">
+            <SocialIcons
+              socials={cms.footer.socials}
+              whatsappPhone={cms.about.contactPhone}
+              size={34}
+            />
           </div>
         </div>
       </div>

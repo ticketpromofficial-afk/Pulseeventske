@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { requireRole } from "@/lib/auth";
+import { logAudit, requireRole } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
     .map((o) => o.checkout_request_id)
     .filter(Boolean);
 
-  let paymentEventsMap: Record<string, unknown[]> = {};
+  const paymentEventsMap: Record<string, unknown[]> = {};
   if (checkoutIds.length > 0) {
     const { data: peRows } = await supabaseAdmin
       .from("payment_events")
@@ -69,4 +69,52 @@ export async function GET(req: NextRequest) {
     page,
     limit,
   });
+}
+
+export async function DELETE(req: NextRequest) {
+  const guard = await requireRole(["admin"]);
+  if (guard.errorResponse) return guard.errorResponse;
+
+  if (!supabaseAdmin) {
+    return NextResponse.json({ error: "Supabase not configured" }, { status: 500 });
+  }
+
+  const id = req.nextUrl.searchParams.get("id")?.trim();
+  if (!id) {
+    return NextResponse.json({ error: "Order id is required" }, { status: 400 });
+  }
+
+  const { data: existing } = await supabaseAdmin
+    .from("orders")
+    .select("id, status, phone, amount_kes")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!existing) {
+    return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  }
+
+  if (existing.status === "paid") {
+    return NextResponse.json(
+      { error: "Refund and void a paid order before deleting its record." },
+      { status: 400 }
+    );
+  }
+
+  const { error } = await supabaseAdmin.from("orders").delete().eq("id", id);
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  await logAudit({
+    actorId: guard.auth.user.id,
+    actorEmail: guard.auth.user.email,
+    action: "order.deleted",
+    entityType: "order",
+    entityId: id,
+    metadata: { status: existing.status, amount_kes: existing.amount_kes },
+    req,
+  });
+
+  return NextResponse.json({ success: true, deletedId: id });
 }

@@ -6,11 +6,23 @@ const sendEmailSpy = vi.fn().mockResolvedValue({
   error: null,
 });
 
+const smtpSendMailSpy = vi.fn().mockResolvedValue({
+  messageId: "<smtp-fallback-1@ticketprom.co.ke>",
+});
+
 vi.mock("resend", () => ({
   Resend: class MockResend {
     emails = {
       send: sendEmailSpy,
     };
+  },
+}));
+
+vi.mock("nodemailer", () => ({
+  default: {
+    createTransport: () => ({
+      sendMail: smtpSendMailSpy,
+    }),
   },
 }));
 
@@ -24,6 +36,13 @@ describe("Email Confirmations & AI Platform Capabilities", () => {
       data: { id: "re_test_123" },
       error: null,
     });
+    smtpSendMailSpy.mockClear();
+    smtpSendMailSpy.mockResolvedValue({
+      messageId: "<smtp-fallback-1@ticketprom.co.ke>",
+    });
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_USER;
+    delete process.env.SMTP_PASS;
     process.env.TICKET_SIGNING_SECRET = "test-signing-secret-32-characters-long";
     process.env.RESEND_API_KEY = "re_test_dummy_key_123";
     process.env.EMAIL_FROM = "TicketProm <tickets@ticketprom.co.ke>";
@@ -354,5 +373,65 @@ describe("Email Confirmations & AI Platform Capabilities", () => {
         }),
       })
     );
+  });
+
+  test("getEmailConfigDiagnostics flags free webmail senders on Resend and sendTransactionalEmail falls back to SMTP", async () => {
+    process.env.EMAIL_FROM = "TicketProm <ticketpromofficial@gmail.com>";
+    const { getEmailConfigDiagnostics, sendTransactionalEmail } = await import(
+      "../src/lib/notifications"
+    );
+
+    const blockedDiag = getEmailConfigDiagnostics();
+    expect(blockedDiag.configured).toBe(true);
+    expect(blockedDiag.isFreeWebmailSender).toBe(true);
+    expect(blockedDiag.warning).toContain("@gmail.com");
+
+    // Without SMTP configured, domain rejection includes actionable Resend hint
+    sendEmailSpy.mockResolvedValueOnce({
+      data: null,
+      error: {
+        message: "The gmail.com domain is not verified.",
+      },
+    });
+    const blockedRes = await sendTransactionalEmail({
+      to: "buyer@example.com",
+      subject: "Test Blocked",
+      html: "<p>Hello</p>",
+    });
+    expect(blockedRes.success).toBe(false);
+    expect(blockedRes.error).toContain("onboarding@resend.dev");
+
+    // With SMTP configured alongside a free webmail sender, routes via SMTP automatically
+    process.env.SMTP_HOST = "smtp.gmail.com";
+    process.env.SMTP_USER = "ticketpromofficial@gmail.com";
+    process.env.SMTP_PASS = "app-password-123";
+
+    const fallbackDiag = getEmailConfigDiagnostics();
+    expect(fallbackDiag.provider).toBe("smtp");
+    expect(fallbackDiag.warning).toBeNull();
+
+    const smtpRes = await sendTransactionalEmail({
+      to: "buyer@example.com",
+      subject: "Test SMTP Fallback",
+      html: "<p>Hello</p>",
+    });
+    expect(smtpRes.success).toBe(true);
+    expect(smtpRes.providerUsed).toBe("smtp");
+    expect(smtpSendMailSpy).toHaveBeenCalledTimes(1);
+
+    // Custom verified domain tries Resend first and falls back to SMTP if Resend errors
+    process.env.EMAIL_FROM = "TicketProm <tickets@ticketprom.co.ke>";
+    sendEmailSpy.mockResolvedValueOnce({
+      data: null,
+      error: { message: "Temporary Resend outage" },
+    });
+    const retryRes = await sendTransactionalEmail({
+      to: "buyer@example.com",
+      subject: "Test Retry Fallback",
+      html: "<p>Hello</p>",
+    });
+    expect(retryRes.success).toBe(true);
+    expect(retryRes.providerUsed).toBe("smtp");
+    expect(smtpSendMailSpy).toHaveBeenCalledTimes(2);
   });
 });

@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Tag,
   Handshake,
+  Repeat,
 } from "lucide-react";
 import AdminOverviewTab, { type OverviewData } from "./AdminOverviewTab";
 import AdminCmsTab from "./AdminCmsTab";
@@ -26,6 +27,7 @@ import AdminTicketsTab, { type AdminTicket } from "./AdminTicketsTab";
 import AdminPromosTab, { type AdminPromotion } from "./AdminPromosTab";
 import AdminGrowthTab from "./AdminGrowthTab";
 import AdminSponsorsTab from "./AdminSponsorsTab";
+import AdminResaleTab, { type AdminResaleListing } from "./AdminResaleTab";
 import AdminUsersTab, { type AdminUserRow } from "./AdminUsersTab";
 import AdminAuditTab, {
   type AuditLogRow,
@@ -43,6 +45,7 @@ const TABS = [
   { id: "sponsorships", label: "Sponsorships", icon: Handshake },
   { id: "orders", label: "Orders & M-Pesa", icon: CreditCard },
   { id: "tickets", label: "Tickets & Passes", icon: Ticket },
+  { id: "resale", label: "Resale Desk", icon: Repeat },
   { id: "promotions", label: "Promotions", icon: Megaphone },
   { id: "growth", label: "Codes & Payouts", icon: Tag },
   { id: "users", label: "Users & Roles", icon: Users },
@@ -70,6 +73,7 @@ export default function AdminShell({
   const [tickets, setTickets] = useState<AdminTicket[]>([]);
   const [promotions, setPromotions] = useState<AdminPromotion[]>([]);
   const [sponsorships, setSponsorships] = useState<SponsorshipApplicationRecord[]>([]);
+  const [resaleListings, setResaleListings] = useState<AdminResaleListing[]>([]);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
   const [ticketScans, setTicketScans] = useState<TicketScanRow[]>([]);
@@ -82,7 +86,7 @@ export default function AdminShell({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [ovRes, cmsRes, evRes, ordRes, tktRes, prmRes, spRes, usrRes, audRes] =
+      const [ovRes, cmsRes, evRes, ordRes, tktRes, prmRes, spRes, resRes, usrRes, audRes] =
         await Promise.all([
           fetch("/api/admin/overview"),
           fetch("/api/admin/cms"),
@@ -91,6 +95,7 @@ export default function AdminShell({
           fetch("/api/admin/tickets"),
           fetch("/api/admin/promotions"),
           fetch("/api/admin/sponsorships"),
+          fetch("/api/admin/resale"),
           fetch("/api/admin/users"),
           fetch("/api/admin/audit"),
         ]);
@@ -105,6 +110,7 @@ export default function AdminShell({
       if (tktRes.ok) setTickets((await tktRes.json()).tickets || []);
       if (prmRes.ok) setPromotions((await prmRes.json()).promotions || []);
       if (spRes.ok) setSponsorships((await spRes.json()).applications || []);
+      if (resRes.ok) setResaleListings((await resRes.json()).listings || []);
       if (usrRes.ok) setUsers((await usrRes.json()).users || []);
       if (audRes.ok) {
         const d = await audRes.json();
@@ -315,6 +321,13 @@ export default function AdminShell({
           <AdminTicketsTab
             tickets={tickets}
             events={events}
+            onRefresh={loadAll}
+            notify={notify}
+          />
+        )}
+        {tab === "resale" && (
+          <AdminResaleTab
+            listings={resaleListings}
             onRefresh={loadAll}
             notify={notify}
           />

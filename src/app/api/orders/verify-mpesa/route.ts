@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { formatDarajaFailureMessage, querySTKPush, orderStore } from "@/lib/mpesa";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { createOrderAccessToken, createTicketAccessToken } from "@/lib/tickets";
+import {
+  createOrderAccessToken,
+  createTicketAccessToken,
+  generateTicketId,
+  hashTicket,
+} from "@/lib/tickets";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { logAudit } from "@/lib/auth";
 import { issueTicketsForPaidOrder } from "@/lib/order-settlement";
@@ -29,7 +34,7 @@ export async function POST(req: NextRequest) {
     if (supabaseAdmin) {
       const { data: existing } = await supabaseAdmin
         .from("orders")
-        .select("id, status, amount_kes, mpesa_receipt, event_id, tier_id, quantity, phone, promo_code, affiliate_code")
+        .select("id, order_type, status, amount_kes, mpesa_receipt, event_id, tier_id, quantity, phone, promo_code, affiliate_code")
         .eq("checkout_request_id", checkoutRequestId)
         .maybeSingle();
 
@@ -41,6 +46,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           success: true,
           status: "paid",
+          orderType: existing.order_type,
           orderId: existing.id,
           orderUrl: `/orders/${existing.id}?token=${encodeURIComponent(createOrderAccessToken(existing.id))}`,
           mpesaReceipt: existing.mpesa_receipt,
@@ -77,7 +83,27 @@ export async function POST(req: NextRequest) {
         }
 
         if (confirmRes?.success && !confirmRes.already_paid) {
-          if (
+          if (confirmRes.order_type === "resale") {
+            const newCode = generateTicketId();
+            const { data: settled } = await supabaseAdmin.rpc(
+              "confirm_resale_purchase",
+              {
+                p_checkout_request_id: checkoutRequestId,
+                p_receipt_number: fallbackReceipt,
+                p_paid_amount: existing.amount_kes,
+                p_new_code: newCode,
+                p_new_hash: hashTicket(newCode),
+              }
+            );
+            if (settled?.success && settled.new_code) {
+              tickets = [
+                {
+                  code: settled.new_code,
+                  accessToken: createTicketAccessToken(settled.new_code),
+                },
+              ];
+            }
+          } else if (
             confirmRes.order_type !== "promotion" &&
             confirmRes.order_type !== "sponsorship"
           ) {
@@ -110,6 +136,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           success: true,
           status: "paid",
+          orderType: existing.order_type,
           orderId: existing.id,
           orderUrl: `/orders/${existing.id}?token=${encodeURIComponent(createOrderAccessToken(existing.id))}`,
           mpesaReceipt: fallbackReceipt,
@@ -131,6 +158,16 @@ export async function POST(req: NextRequest) {
         await supabaseAdmin.rpc("release_reservation", {
           p_checkout_request_id: checkoutRequestId,
         });
+        await supabaseAdmin
+          .from("promotions")
+          .update({ status: "failed" })
+          .eq("checkout_request_id", checkoutRequestId)
+          .eq("status", "pending");
+        await supabaseAdmin
+          .from("sponsorship_applications")
+          .update({ payment_status: "failed" })
+          .eq("checkout_request_id", checkoutRequestId)
+          .eq("payment_status", "pending");
         const memOrder = orderStore.get(checkoutRequestId);
         if (memOrder) {
           orderStore.set(checkoutRequestId, {

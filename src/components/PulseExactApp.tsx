@@ -5,8 +5,17 @@ import Link from "next/link";
 import type * as THREE from "three";
 import ThemeToggle from "@/components/ui/ThemeToggle";
 import BrandLogo from "@/components/ui/BrandLogo";
+import SocialIcons from "@/components/ui/SocialIcons";
 import PartnersMarquee from "@/components/home/PartnerLogos";
 import { DEFAULT_CMS, type SiteCmsData } from "@/lib/cms";
+import {
+  validateHttpUrl,
+  validateNumberField,
+  validatePersonName,
+  validatePhone,
+  validateRequiredText,
+  validateEmail,
+} from "@/lib/form-validation";
 import {
   FALLBACK_SEED_EVENTS,
   EVENT_CATEGORIES,
@@ -72,6 +81,37 @@ export default function PulseExactApp({
   const [spBusy, setSpBusy] = useState(false);
   const [spDoneMsg, setSpDoneMsg] = useState("");
   const [spCheckoutId, setSpCheckoutId] = useState("");
+  const [spVerifyBusy, setSpVerifyBusy] = useState(false);
+
+  const handleVerifySponsorMpesa = async () => {
+    if (!spCheckoutId || spVerifyBusy) return;
+    setSpVerifyBusy(true);
+    try {
+      const vRes = await fetch("/api/orders/verify-mpesa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ checkoutRequestId: spCheckoutId }),
+      });
+      if (vRes.ok) {
+        const vData = await vRes.json();
+        if (vData.status === "paid") {
+          setSpCheckoutId("");
+          setSpDoneMsg(
+            "Pitch confirmed. Our partnerships team reviews brand fit and responds within 48 hours."
+          );
+          toastRef.current("Sponsorship pitch confirmed.");
+        } else if (vData.status === "failed") {
+          setSpCheckoutId("");
+          setSpDoneMsg(
+            vData.message ||
+              "Confirmation on your phone was not completed. Please submit again to resend."
+          );
+        }
+      }
+    } finally {
+      setSpVerifyBusy(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -116,8 +156,19 @@ export default function PulseExactApp({
   useEffect(() => {
     if (!spCheckoutId) return;
     let cancelled = false;
+    const startedAt = Date.now();
+    const deadlineAt = startedAt + 5 * 60 * 1000;
+    let lastVerifyAt = 0;
 
     const poll = setInterval(async () => {
+      const now = Date.now();
+      if (now >= deadlineAt) {
+        setSpCheckoutId("");
+        setSpDoneMsg(
+          "M-Pesa payment window timed out after 5 minutes. Please submit again if needed."
+        );
+        return;
+      }
       try {
         const res = await fetch(
           `/api/orders/status?checkoutRequestId=${encodeURIComponent(spCheckoutId)}`
@@ -133,8 +184,32 @@ export default function PulseExactApp({
         } else if (data.status === "failed" || data.status === "expired") {
           setSpCheckoutId("");
           setSpDoneMsg(
-            "Confirmation on your phone was not completed. Please submit again to resend."
+            data.failureReason ||
+              "Confirmation on your phone was not completed. Please submit again to resend."
           );
+        } else if (now - startedAt >= 18_000 && now - lastVerifyAt >= 12_000) {
+          lastVerifyAt = now;
+          const vRes = await fetch("/api/orders/verify-mpesa", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ checkoutRequestId: spCheckoutId }),
+          });
+          if (vRes.ok && !cancelled) {
+            const vData = await vRes.json();
+            if (vData.status === "paid") {
+              setSpCheckoutId("");
+              setSpDoneMsg(
+                "Pitch confirmed. Our partnerships team reviews brand fit and responds within 48 hours."
+              );
+              toastRef.current("Sponsorship pitch confirmed.");
+            } else if (vData.status === "failed") {
+              setSpCheckoutId("");
+              setSpDoneMsg(
+                vData.message ||
+                  "Confirmation on your phone was not completed. Please submit again to resend."
+              );
+            }
+          }
         }
       } catch {
         // ignore transient poll failures
@@ -162,6 +237,52 @@ export default function PulseExactApp({
 
   const handleSponsorSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const titleCheck = validateRequiredText(spTitle, { label: "Event Title", minLength: 2 });
+    const venueCheck = validateRequiredText(spVenue, { label: "Venue", minLength: 2 });
+    const dateCheck = validateRequiredText(spDate, { label: "Event Date", minLength: 4 });
+    const attCheck = validateNumberField(spAttendance, {
+      required: true,
+      min: 20,
+      label: "Expected Attendance",
+    });
+    const amtCheck = validateNumberField(spAmount, {
+      required: true,
+      min: 0,
+      label: "Target Sponsorship",
+    });
+    const nameCheck = validatePersonName(spContactName, { label: "Contact Person" });
+    const phoneCheck = validatePhone(spContactPhone, {
+      required: true,
+      allowInternational: true,
+    });
+    const emailCheck = validateEmail(spContactEmail, { required: true });
+    const deckCheck = validateHttpUrl(spDeckUrl, {
+      required: false,
+      label: "Pitch Deck / Social Link",
+    });
+    const pitchCheck = validateRequiredText(spPitch, {
+      label: "Sponsorship Pitch",
+      minLength: 10,
+    });
+
+    const firstErr = [
+      titleCheck,
+      venueCheck,
+      dateCheck,
+      attCheck,
+      amtCheck,
+      nameCheck,
+      phoneCheck,
+      emailCheck,
+      deckCheck,
+      pitchCheck,
+    ].find((r) => !r.valid)?.error;
+
+    if (firstErr) {
+      toastRef.current(firstErr);
+      return;
+    }
+
     setSpBusy(true);
     setSpDoneMsg("");
     try {
@@ -341,18 +462,19 @@ export default function PulseExactApp({
               e.promo >= 2 ? "Featured" : e.promo === 1 ? "Boosted" : "Upcoming";
             return `<a class="feat-marquee-card" href="/events/${esc(e.slug || e.id)}">
               <div class="kenya-ribbon"></div>
-              <div class="kenya-flag-cover" style="position:relative;height:120px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;color:#ffffff;overflow:hidden">
+              <div class="${
+                safePoster ? "" : "kenya-flag-cover"
+              }" style="position:relative;height:176px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;color:#ffffff;overflow:hidden">
                 ${
                   safePoster
                     ? `<img src="${esc(
                         safePoster
                       )}" alt="${esc(
                         e.title
-                      )}" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:1" />
-                      <div style="position:absolute;left:0;right:0;bottom:0;height:48px;background:linear-gradient(to bottom,transparent 0%,var(--card) 100%);z-index:2;pointer-events:none"></div>`
+                      )}" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 22%;z-index:1;display:block" />`
                     : ""
                 }
-                <div style="position:relative;z-index:3;display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <div style="position:relative;z-index:4;display:flex;justify-content:space-between;align-items:center;gap:8px">
                   <span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(11,13,12,0.68)">${esc(
                     e.cat
                   )}</span>
@@ -418,9 +540,11 @@ export default function PulseExactApp({
         });
 
       const gridEl = $("#grid");
+      const homeEventsCta = $("#home-events-cta");
+      const homeList = list.slice(0, 5);
       if (gridEl) {
-        gridEl.innerHTML = list.length
-          ? list
+        gridEl.innerHTML = homeList.length
+          ? homeList
               .map((e) => {
                 const safePoster = sanitizeUrl(e.posterUrl);
                 const totalRem = e.tiers.reduce((s, t) => s + Math.max(0, t.l || 0), 0);
@@ -439,13 +563,15 @@ export default function PulseExactApp({
                     : "";
                 return `<article class="ev" data-id="${esc(
                   e.id
-                )}"><div class="kenya-ribbon"></div><div class="art kenya-flag-cover">${
+                )}"><div class="kenya-ribbon"></div><div class="art ${
+                  safePoster ? "art-has-poster" : "kenya-flag-cover"
+                }">${
                   safePoster
                     ? `<img src="${esc(
                         safePoster
                       )}" alt="${esc(
                         e.title
-                      )}" loading="lazy" class="art-poster" /><div class="art-blend"></div>`
+                      )}" loading="lazy" class="art-poster" />`
                     : `<span class="art-title">${esc(e.title)}</span>`
                 }${scarcityBadge}${
                   e.promo > 1
@@ -473,6 +599,14 @@ export default function PulseExactApp({
           : events.length === 0
           ? '<p class="lead">No upcoming events published yet. Check back soon or list your event.</p>'
           : '<p class="lead">Nothing under this filter right now. Try another search, county, or date.</p>';
+      }
+      if (homeEventsCta) {
+        const ctaLink = homeEventsCta.querySelector("a");
+        if (ctaLink) {
+          ctaLink.textContent = "View More";
+        }
+        (homeEventsCta as HTMLElement).style.display =
+          list.length > 0 ? "flex" : "none";
       }
     }
 
@@ -624,9 +758,9 @@ export default function PulseExactApp({
                 </select>
               </label>
               <div style="display:grid;gap:6px;font-size:13px;color:var(--mute)">
-                Promo code (optional)
+                Promo Code (optional)
                 <div style="display:flex;gap:8px">
-                  <input id="pcode" type="text" placeholder="e.g. NAIROBI20" style="flex:1;text-transform:uppercase;font-family:monospace" />
+                  <input id="pcode" type="text" placeholder="Promo Code (optional)" style="flex:1;text-transform:uppercase;font-family:monospace" />
                   <button class="btn ghost" id="papply" type="button" style="min-height:40px;padding:6px 14px;font-size:12px">Apply</button>
                 </div>
                 <span id="pmsg" style="font-size:12px;color:var(--b)"></span>
@@ -634,16 +768,16 @@ export default function PulseExactApp({
             : ""
         }
         <label style="display:grid;gap:6px;font-size:13px;color:var(--mute);margin-top:4px">
-          Phone number for confirmation
-          <input id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="Phone" value="${esc(
+          Phone
+          <input id="ph" type="tel" required inputmode="tel" autocomplete="tel" placeholder="Phone" value="${esc(
             savedPhone
           )}" style="width:100%" />
         </label>
         ${
           isTicket
             ? `<label style="display:grid;gap:6px;font-size:13px;color:var(--mute)">
-                Email for pass &amp; PDF (optional)
-                <input id="em" type="email" autocomplete="email" placeholder="Your email" style="width:100%" />
+                Email Address (optional)
+                <input id="em" type="email" autocomplete="email" placeholder="Email Address (optional)" style="width:100%" />
               </label>`
             : ""
         }
@@ -720,15 +854,22 @@ export default function PulseExactApp({
 
       $("#go")?.addEventListener("click", async () => {
         const phoneInput = $("#ph") as HTMLInputElement | null;
-        const v = (phoneInput?.value || "").trim().replace(/[\s-]/g, "");
+        const emailInput = $("#em") as HTMLInputElement | null;
         const me = $("#me");
         const qty = Number(qtySel?.value || 1);
         const totalAmt = Math.max(0, config.unitAmount * qty - appliedDiscount);
 
-        if (!/^(\+?254|0)?[17]\d{8}$/.test(v)) {
-          if (me) me.textContent = "Enter a valid Safaricom or Airtel number (e.g. 0712 345 678).";
+        const phoneCheck = validatePhone(phoneInput?.value || "", { required: true });
+        if (!phoneCheck.valid || !phoneCheck.normalized) {
+          if (me) me.textContent = phoneCheck.error || "Enter a valid Kenyan mobile number.";
           return;
         }
+        const emailCheck = validateEmail(emailInput?.value || "", { required: false });
+        if (!emailCheck.valid) {
+          if (me) me.textContent = emailCheck.error || "Enter a valid email address.";
+          return;
+        }
+        const v = phoneCheck.normalized;
 
         if (me) me.textContent = "";
         try {
@@ -743,8 +884,7 @@ export default function PulseExactApp({
 
         try {
           const endpoint = isTicket ? "/api/checkout" : "/api/promotions/checkout";
-          const emailInput = $("#em") as HTMLInputElement | null;
-          const buyerEmailVal = (emailInput?.value || "").trim() || undefined;
+          const buyerEmailVal = emailCheck.normalized || undefined;
           const idemKey = `home-${config.eventId || "ev"}-${config.tierId || "pr"}-${qty}-${Date.now()}`;
           const payload = isTicket
             ? {
@@ -1067,19 +1207,49 @@ export default function PulseExactApp({
     const activePackages = cms.promo_packages.filter((p) => p.active);
     const pkEl = $("#pk");
     if (pkEl) {
+      const offerMeta: Record<string, { badge: string; roi: string; cta: string; featured?: boolean }> = {
+        boost: {
+          badge: "Fast Launch",
+          roi: "Ideal for early-bird momentum: pinned #1 in your category.",
+          cta: "Activate Boost",
+        },
+        spotlight: {
+          badge: "Most Popular",
+          roi: "Best sell-out value: marquee homepage placement + reel push.",
+          cta: "Claim Spotlight",
+          featured: true,
+        },
+        takeover: {
+          badge: "Maximum Reach",
+          roi: "Full festival dominance: 3D homepage hero takeover + concierge.",
+          cta: "Book Takeover",
+        },
+      };
       pkEl.innerHTML = activePackages
-        .map(
-          (k, i) =>
-            `<div class="panel"><div class="kenya-ribbon" style="margin-bottom:10px;border-radius:4px"></div><h3>${esc(
-              k.name
-            )}</h3><div class="price"><small style="font:600 16px DM Sans,sans-serif">KES</small> ${f(
-              k.price_kes
-            )}</div><ul>${k.features
-              .map((x) => `<li>${esc(x)}</li>`)
-              .join("")}</ul><button class="btn" data-k="${i}">Activate ${esc(
-              k.name
-            )}</button></div>`
-        )
+        .map((k, i) => {
+          const meta = offerMeta[k.id] || {
+            badge: `Tier ${k.level || i + 1}`,
+            roi: `Featured promotion across TicketProm for ${k.duration_days} days.`,
+            cta: `Activate ${k.name}`,
+          };
+          const days = Math.max(1, Number(k.duration_days || 7));
+          const perDay = Math.round(k.price_kes / days);
+          return `<div class="panel${meta.featured ? " pk-featured" : ""}">
+            <div class="kenya-ribbon" style="border-radius:4px"></div>
+            <div class="pk-top">
+              <span class="pk-badge">${esc(meta.badge)}</span>
+              <span class="pk-duration">${days} Days Live</span>
+            </div>
+            <h3>${esc(k.name)}</h3>
+            <div class="price">
+              <small style="font:600 15px DM Sans,sans-serif">KES</small> ${f(k.price_kes)}
+              <span class="pk-perday">KES ${f(perDay)}/day</span>
+            </div>
+            <div class="pk-roi">${esc(meta.roi)}</div>
+            <ul>${k.features.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+            <button class="btn" data-k="${i}" style="width:100%;margin-top:6px">${esc(meta.cta)}</button>
+          </div>`;
+        })
         .join("");
     }
 
@@ -1562,6 +1732,9 @@ export default function PulseExactApp({
             <a className="btn" href="#events">
               {cms.hero.primaryCta}
             </a>
+            <Link className="btn ghost" href="/my-tickets?tab=resale">
+              Resell Tickets
+            </Link>
             <Link className="btn ghost" href="/dashboard?action=create">
               {cms.hero.secondaryCta}
             </Link>
@@ -1651,6 +1824,18 @@ export default function PulseExactApp({
             aria-label="Filter by category"
           ></div>
           <div className="grid" id="grid"></div>
+          <div
+            id="home-events-cta"
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              marginTop: "24px",
+            }}
+          >
+            <Link className="btn" href="/events">
+              View More
+            </Link>
+          </div>
         </section>
 
         {/* Get Sponsors for Your Event */}
@@ -1702,6 +1887,7 @@ export default function PulseExactApp({
               Event Date
               <input
                 type="date"
+                required
                 value={spDate}
                 onChange={(e) => setSpDate(e.target.value)}
               />
@@ -1732,11 +1918,11 @@ export default function PulseExactApp({
                 required
                 value={spContactName}
                 onChange={(e) => setSpContactName(e.target.value)}
-                placeholder="Your name"
+                placeholder="Full Name"
               />
             </label>
             <label>
-              Phone Number
+              Phone
               <input
                 type="tel"
                 required
@@ -1746,13 +1932,13 @@ export default function PulseExactApp({
               />
             </label>
             <label>
-              Contact Email
+              Email Address
               <input
                 type="email"
                 required
                 value={spContactEmail}
                 onChange={(e) => setSpContactEmail(e.target.value)}
-                placeholder="Your email"
+                placeholder="Email Address"
               />
             </label>
             <label className="full">
@@ -1806,9 +1992,25 @@ export default function PulseExactApp({
                   color: "var(--b)",
                   fontSize: "13px",
                   fontWeight: 600,
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
                 }}
               >
-                {spDoneMsg}
+                <span>{spDoneMsg}</span>
+                {spCheckoutId && (
+                  <button
+                    type="button"
+                    onClick={handleVerifySponsorMpesa}
+                    disabled={spVerifyBusy}
+                    className="btn ghost"
+                    style={{ minHeight: "34px", padding: "6px 12px", fontSize: "12px" }}
+                  >
+                    {spVerifyBusy ? "Checking Safaricom…" : "Verify M-Pesa Status"}
+                  </button>
+                )}
               </div>
             )}
             <div className="full">
@@ -1827,37 +2029,45 @@ export default function PulseExactApp({
         <section id="promote">
           <h2>Promote and boost your event</h2>
           <p className="lead">
-            Momentum fills rooms early. Put your event at the top of discovery feeds, homepage
-            spotlights, and weekend roundups so interested guests book before tiers run out.
+            Sell out weeks ahead of doors. Put your event in front of active ticket buyers across
+            Kenya with high-intent search placement, curated weekend features, and instant M-Pesa
+            checkout.
           </p>
-          {authLoaded && isOrganizerReady ? (
-            organizerEvents.length > 0 ? (
-              <label style={{ maxWidth: "420px", marginTop: "10px" }}>
-                Your event to boost
-                <select id="psel" defaultValue={organizerEvents[0]?.id}>
-                  {organizerEvents.map((ev) => (
-                    <option key={ev.id} value={ev.id}>
-                      {ev.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <div className="row" style={{ marginTop: "12px" }}>
+          <div className="row" style={{ marginTop: "12px", alignItems: "center" }}>
+            <a
+              href="https://wa.me/13252024009"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn"
+            >
+              WhatsApp Promotion Desk
+            </a>
+            {authLoaded && isOrganizerReady ? (
+              organizerEvents.length === 0 ? (
                 <Link href="/dashboard?action=create" className="btn">
                   Promote Now
                 </Link>
-              </div>
-            )
-          ) : (
-            <div className="row" style={{ marginTop: "12px" }}>
+              ) : null
+            ) : (
               <Link
                 href="/login?tab=register&next=/dashboard?tab=events"
                 className="btn"
               >
                 Promote Now
               </Link>
-            </div>
+            )}
+          </div>
+          {authLoaded && isOrganizerReady && organizerEvents.length > 0 && (
+            <label style={{ maxWidth: "420px", marginTop: "14px" }}>
+              Your event to boost
+              <select id="psel" defaultValue={organizerEvents[0]?.id}>
+                {organizerEvents.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.title}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           <div className="pk" id="pk"></div>
         </section>
@@ -1871,6 +2081,13 @@ export default function PulseExactApp({
               <BrandLogo size={28} />
             </div>
             <p>{cms.footer.tagline}</p>
+            <div style={{ marginTop: "14px" }}>
+              <SocialIcons
+                socials={cms.footer.socials}
+                whatsappPhone={cms.about.contactPhone}
+                size={34}
+              />
+            </div>
           </div>
           <div>
             <b>Explore</b>

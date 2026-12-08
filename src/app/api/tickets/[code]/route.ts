@@ -38,16 +38,32 @@ export async function GET(
   const auth = hasToken ? null : await getAuthContext();
 
   if (supabaseAdmin) {
-    const { data: ticket, error } = await supabaseAdmin
+    let { data: ticket, error } = await supabaseAdmin
       .from("tickets")
       .select(
         `id, code, hash, phone, status, used_at, created_at, event_id,
+         is_gift, gifted_by_name, gift_message,
          events (id, slug, title, venue, county, starts_at, ends_at, gate_instructions),
          ticket_tiers (id, name, price_kes),
          orders (id, buyer_id, mpesa_receipt, amount_kes, buyer_name)`
       )
       .eq("code", cleanCode)
       .maybeSingle();
+
+    if (error && /column|does not exist/i.test(error.message || "")) {
+      const legacy = await supabaseAdmin
+        .from("tickets")
+        .select(
+          `id, code, hash, phone, status, used_at, created_at, event_id,
+           events (id, slug, title, venue, county, starts_at, ends_at, gate_instructions),
+           ticket_tiers (id, name, price_kes),
+           orders (id, buyer_id, mpesa_receipt, amount_kes, buyer_name)`
+        )
+        .eq("code", cleanCode)
+        .maybeSingle();
+      ticket = legacy.data as typeof ticket;
+      error = legacy.error;
+    }
 
     if (!error && ticket) {
       const ev = (Array.isArray(ticket.events) ? ticket.events[0] : ticket.events) as {
@@ -111,6 +127,9 @@ export async function GET(
           mpesaReceipt: order?.mpesa_receipt || "VERIFIED",
           tierName: tier?.name || "General Admission",
           priceKes: tier?.price_kes ?? order?.amount_kes ?? 0,
+          isGift: Boolean((ticket as { is_gift?: boolean }).is_gift),
+          giftedByName: (ticket as { gifted_by_name?: string | null }).gifted_by_name || null,
+          giftMessage: (ticket as { gift_message?: string | null }).gift_message || null,
           event: ev
             ? {
                 id: ev.id,

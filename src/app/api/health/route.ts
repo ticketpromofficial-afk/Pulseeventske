@@ -17,6 +17,8 @@ export async function GET() {
       mpesa: readiness.mpesa,
       smsConfigured: readiness.smsConfigured,
       emailConfigured: readiness.emailConfigured,
+      emailProvider: readiness.emailProvider,
+      emailWarning: readiness.emailWarning,
       cronSecretConfigured: readiness.cronSecretConfigured,
       ai: readiness.ai,
       uptimeSeconds: Math.round(process.uptime()),

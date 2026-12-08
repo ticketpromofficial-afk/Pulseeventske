@@ -131,47 +131,145 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { userId, role, isActive } = body as {
+  const { userId, role, isActive, newPassword } = body as {
     userId: string;
     role?: UserRole;
     isActive?: boolean;
+    newPassword?: string;
   };
 
   if (!userId) {
     return NextResponse.json({ error: "userId is required" }, { status: 400 });
   }
 
-  if (userId === guard.auth.user.id && (role && role !== "admin" || isActive === false)) {
+  if (userId === guard.auth.user.id && ((role && role !== "admin") || isActive === false)) {
     return NextResponse.json(
       { error: "You cannot demote or disable your own active admin account." },
       { status: 400 }
     );
   }
 
+  if (typeof newPassword === "string" && newPassword.trim().length > 0) {
+    if (newPassword.trim().length < 8) {
+      return NextResponse.json(
+        { error: "New password must be at least 8 characters." },
+        { status: 400 }
+      );
+    }
+    const { error: pwErr } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+      password: newPassword.trim(),
+    });
+    if (pwErr) {
+      return NextResponse.json({ error: pwErr.message }, { status: 500 });
+    }
+  }
+
   const updates: Record<string, unknown> = {};
   if (role && VALID_ROLES.includes(role)) updates.role = role;
-  if (typeof isActive === "boolean") updates.is_active = isActive;
+  if (typeof isActive === "boolean") {
+    updates.is_active = isActive;
+    await supabaseAdmin.auth.admin
+      .updateUserById(userId, { ban_duration: isActive ? "none" : "876000h" })
+      .catch(() => {});
+  }
 
-  const { data, error } = await supabaseAdmin
-    .from("profiles")
-    .update(updates)
-    .eq("id", userId)
-    .select()
-    .single();
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  let data = null;
+  if (Object.keys(updates).length > 0) {
+    const res = await supabaseAdmin
+      .from("profiles")
+      .update(updates)
+      .eq("id", userId)
+      .select()
+      .single();
+    if (res.error) {
+      return NextResponse.json({ error: res.error.message }, { status: 500 });
+    }
+    data = res.data;
   }
 
   await logAudit({
     actorId: guard.auth.user.id,
     actorEmail: guard.auth.user.email,
-    action: "user.updated",
+    action: newPassword ? "user.password_reset" : "user.updated",
     entityType: "profile",
     entityId: userId,
-    metadata: updates,
+    metadata: newPassword ? { passwordReset: true, ...updates } : updates,
     req,
   });
 
   return NextResponse.json({ success: true, user: data });
+}
+
+export async function DELETE(req: NextRequest) {
+  const guard = await requireRole(["admin"]);
+  if (guard.errorResponse) return guard.errorResponse;
+
+  if (!supabaseAdmin) {
+    return NextResponse.json({ error: "Supabase not configured" }, { status: 500 });
+  }
+
+  const queryId = req.nextUrl.searchParams.get("id");
+  let bodyId = "";
+  if (!queryId) {
+    const body = await req.json().catch(() => ({}));
+    bodyId = typeof body?.userId === "string" ? body.userId.trim() : "";
+  }
+  const userId = (queryId || bodyId).trim();
+
+  if (!userId) {
+    return NextResponse.json({ error: "userId is required" }, { status: 400 });
+  }
+
+  if (userId === guard.auth.user.id) {
+    return NextResponse.json(
+      { error: "You cannot delete your own active admin account." },
+      { status: 400 }
+    );
+  }
+
+  const { data: targetProfile } = await supabaseAdmin
+    .from("profiles")
+    .select("id, email, role")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (targetProfile?.role === "admin") {
+    const { data: adminRows } = await supabaseAdmin
+      .from("profiles")
+      .select("id")
+      .eq("role", "admin")
+      .eq("is_active", true);
+    if ((adminRows || []).length <= 1) {
+      return NextResponse.json(
+        { error: "Cannot delete the last active admin account." },
+        { status: 400 }
+      );
+    }
+  }
+
+  const { error: delAuthErr } = await supabaseAdmin.auth.admin.deleteUser(userId);
+  if (delAuthErr && !delAuthErr.message.toLowerCase().includes("not found")) {
+    return NextResponse.json({ error: delAuthErr.message }, { status: 500 });
+  }
+
+  const { error: delProfErr } = await supabaseAdmin
+    .from("profiles")
+    .delete()
+    .eq("id", userId);
+
+  if (delProfErr) {
+    return NextResponse.json({ error: delProfErr.message }, { status: 500 });
+  }
+
+  await logAudit({
+    actorId: guard.auth.user.id,
+    actorEmail: guard.auth.user.email,
+    action: "user.deleted",
+    entityType: "profile",
+    entityId: userId,
+    metadata: { email: targetProfile?.email || null, role: targetProfile?.role || null },
+    req,
+  });
+
+  return NextResponse.json({ success: true, deletedId: userId });
 }

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRole, logAudit } from "@/lib/auth";
-import { sendTransactionalEmail } from "@/lib/notifications";
+import {
+  getEmailConfigDiagnostics,
+  sendTransactionalEmail,
+} from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -28,14 +31,15 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const provider = process.env.RESEND_API_KEY?.trim()
-    ? "Resend"
-    : process.env.SMTP_HOST?.trim()
-    ? "SMTP"
-    : "Simulation";
+  const emailDiag = getEmailConfigDiagnostics();
+  const providerLabel =
+    emailDiag.provider === "resend"
+      ? "Resend"
+      : emailDiag.provider === "smtp"
+      ? "SMTP"
+      : "Simulation";
 
-  const fromAddress =
-    process.env.EMAIL_FROM?.trim() || "TicketProm <tickets@ticketprom.co.ke>";
+  const fromAddress = emailDiag.fromEmail;
 
   const result = await sendTransactionalEmail({
     to: target,
@@ -45,7 +49,7 @@ export async function POST(req: NextRequest) {
         <p style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#006b3f;margin:0 0 8px">TicketProm Email Verification</p>
         <h2 style="margin:0 0 10px">Transactional Email Delivery Active</h2>
         <p style="font-size:14px;color:#525856;margin:0 0 14px">
-          Your TicketProm email confirmation pipeline is live via <strong>${provider}</strong>.
+          Your TicketProm email confirmation pipeline is live via <strong>${providerLabel}</strong>.
         </p>
         <p style="font-size:13px;color:#525856;margin:0">
           Sender Identity: <code>${fromAddress.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</code><br/>
@@ -55,6 +59,13 @@ export async function POST(req: NextRequest) {
     `,
   });
 
+  const usedProvider =
+    result.providerUsed === "smtp"
+      ? "SMTP"
+      : result.providerUsed === "resend"
+      ? "Resend"
+      : providerLabel;
+
   await logAudit({
     actorId: guard.auth.user.id,
     actorEmail: guard.auth.user.email,
@@ -62,7 +73,7 @@ export async function POST(req: NextRequest) {
     entityType: "system",
     metadata: {
       toEmail: target,
-      provider,
+      provider: usedProvider,
       success: result.success,
       simulated: Boolean(result.simulated),
       messageId: result.messageId || null,
@@ -75,8 +86,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error: result.error || "Email test failed.",
-        provider,
+        provider: usedProvider,
         recipient: target,
+        emailWarning: emailDiag.warning,
       },
       { status: 502 }
     );
@@ -84,9 +96,10 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({
     success: true,
-    provider,
+    provider: usedProvider,
     recipient: target,
     messageId: result.messageId || null,
     simulated: Boolean(result.simulated),
+    emailWarning: emailDiag.warning,
   });
 }
