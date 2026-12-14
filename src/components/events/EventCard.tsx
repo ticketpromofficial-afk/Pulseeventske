@@ -101,6 +101,7 @@ export default function EventCard({ event, savedIds, onToggleSave }: EventCardPr
             src={safePoster}
             alt={event.title}
             loading="lazy"
+            decoding="async"
             className="w-full h-auto block"
           />
           <button
@@ -199,11 +200,6 @@ export default function EventCard({ event, savedIds, onToggleSave }: EventCardPr
             </div>
           </div>
           <div className="text-right">
-            {minTier?.compareAtPriceKes && minTier.compareAtPriceKes > minPrice && (
-              <span className="block text-[10px] line-through text-[var(--mute)]">
-                {formatKES(minTier.compareAtPriceKes)}
-              </span>
-            )}
             <span className="text-sm font-extrabold text-[var(--ink)] whitespace-nowrap">
               {minPrice > 0 ? `From ${formatKES(minPrice)}` : "Free"}
             </span>

@@ -70,6 +70,14 @@ describe("Smart form validation & label cleanup", () => {
     expect(checkoutSrc).not.toContain("QR + PDF copy");
     expect(checkoutSrc).not.toContain("Lipa na M-Pesa");
     expect(checkoutSrc).not.toContain("Exact M-Pesa Charge");
+    expect(checkoutSrc).not.toContain("Early-Bird / Door Price Savings");
+    expect(checkoutSrc).not.toContain("line-through");
+
+    const cardSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/events/EventCard.tsx"),
+      "utf8"
+    );
+    expect(cardSrc).not.toContain("line-through");
     expect(checkoutSrc).toContain("(optional)");
     expect(checkoutSrc).toContain("useState<Record<string, number>>({})");
     expect(checkoutSrc).toContain("/brands/mpesa.svg");

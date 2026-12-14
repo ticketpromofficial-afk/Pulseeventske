@@ -12,21 +12,31 @@ export async function seedKenya30Events(): Promise<{
     throw new Error("Supabase service role not configured.");
   }
 
-  // 1. Archive legacy demo events cleanly without breaking foreign keys on test orders
-  const { data: archivedRows } = await supabaseAdmin
+  // 1. Archive legacy demo & replaced seed events cleanly without breaking foreign keys on test orders
+  const activeSlugs = new Set(KENYA_30_EVENTS.map((e) => e.slug));
+  const legacySet = new Set(LEGACY_DEMO_SLUGS);
+  const { data: allRows } = await supabaseAdmin
     .from("events")
-    .update({ status: "draft", updated_at: new Date().toISOString() })
-    .in("slug", LEGACY_DEMO_SLUGS)
-    .select("id");
+    .select("id, slug, status");
 
-  const archivedDemoCount = archivedRows?.length ?? 0;
+  let archivedDemoCount = 0;
+  for (const row of allRows || []) {
+    const isSeedOrLegacy =
+      String(row.id).startsWith("e1000001-") || legacySet.has(String(row.slug || ""));
+    if (isSeedOrLegacy && !activeSlugs.has(String(row.slug || "")) && row.status !== "draft") {
+      await supabaseAdmin
+        .from("events")
+        .update({ status: "draft", updated_at: new Date().toISOString() })
+        .eq("id", row.id);
+      archivedDemoCount += 1;
+    }
+  }
 
   let seededEventsCount = 0;
   let insertedTiersCount = 0;
 
   for (const ev of KENYA_30_EVENTS) {
-    const rowPayload = {
-      id: ev.id,
+    const baseFields = {
       slug: ev.slug,
       title: ev.title.slice(0, 80),
       category: ev.category,
@@ -35,8 +45,9 @@ export async function seedKenya30Events(): Promise<{
       county: ev.county,
       starts_at: ev.starts_at,
       ends_at: ev.ends_at,
+      poster_url: ev.poster_url,
       theme_hue: ev.theme_hue,
-      status: "published",
+      status: "published" as const,
       promo_level: ev.promo_level,
       featured_override: ev.featured_override,
       event_format: ev.event_format,
@@ -47,11 +58,24 @@ export async function seedKenya30Events(): Promise<{
       faqs: ev.faqs,
     };
 
-    const { data: upserted, error: evErr } = await supabaseAdmin
+    const { data: existingBySlug } = await supabaseAdmin
       .from("events")
-      .upsert(rowPayload, { onConflict: "slug" })
       .select("id")
-      .single();
+      .eq("slug", ev.slug)
+      .maybeSingle();
+
+    const { data: upserted, error: evErr } = existingBySlug
+      ? await supabaseAdmin
+          .from("events")
+          .update({ ...baseFields, updated_at: new Date().toISOString() })
+          .eq("id", existingBySlug.id)
+          .select("id")
+          .single()
+      : await supabaseAdmin
+          .from("events")
+          .upsert({ id: ev.id, ...baseFields }, { onConflict: "id" })
+          .select("id")
+          .single();
 
     if (evErr || !upserted) {
       throw new Error(
@@ -63,16 +87,23 @@ export async function seedKenya30Events(): Promise<{
 
     const { data: existingTiers } = await supabaseAdmin
       .from("ticket_tiers")
-      .select("id")
-      .eq("event_id", upserted.id)
-      .limit(1);
+      .select("id, sold")
+      .eq("event_id", upserted.id);
 
-    if (!existingTiers || existingTiers.length === 0) {
+    const totalSoldOnExisting = (existingTiers || []).reduce(
+      (sum, row) => sum + Number(row.sold || 0),
+      0
+    );
+
+    if (!existingTiers || existingTiers.length === 0 || totalSoldOnExisting === 0) {
+      if (existingTiers && existingTiers.length > 0 && totalSoldOnExisting === 0) {
+        await supabaseAdmin.from("ticket_tiers").delete().eq("event_id", upserted.id);
+      }
       const tierRows = ev.tiers.map((t) => ({
         event_id: upserted.id,
         name: t.name,
         price_kes: t.price_kes,
-        compare_at_price_kes: t.compare_at_price_kes,
+        compare_at_price_kes: null,
         badge_text: t.badge_text,
         capacity: t.capacity,
         sold: 0,
@@ -94,6 +125,12 @@ export async function seedKenya30Events(): Promise<{
         );
       }
       insertedTiersCount += tierRows.length;
+    } else {
+      // Remove any "was" discount anchor from live sold tiers safely
+      await supabaseAdmin
+        .from("ticket_tiers")
+        .update({ compare_at_price_kes: null })
+        .eq("event_id", upserted.id);
     }
   }
 

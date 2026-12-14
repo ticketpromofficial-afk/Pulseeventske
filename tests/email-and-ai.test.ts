@@ -164,6 +164,12 @@ describe("Email Confirmations & AI Platform Capabilities", () => {
     delete process.env.OPENAI_API_KEY;
     const { discoverEventsWithAI } = await import("../src/lib/ai");
 
+    const upcomingFri = new Date();
+    const daysToFri = (5 - upcomingFri.getDay() + 7) % 7 || 7;
+    upcomingFri.setDate(upcomingFri.getDate() + daysToFri);
+    upcomingFri.setHours(20, 0, 0, 0);
+    const upcomingSat = new Date(upcomingFri.getTime() + 24 * 60 * 60 * 1000);
+
     const catalog = [
       {
         id: "ev_nrb",
@@ -172,7 +178,7 @@ describe("Email Confirmations & AI Platform Capabilities", () => {
         description: "Late night DJ set in Westlands Nairobi",
         venue: "K1 Klubhouse, Westlands",
         county: "Nairobi",
-        starts_at: "2026-12-12T20:00:00Z",
+        starts_at: upcomingFri.toISOString(),
         min_price_kes: 1500,
         remaining_tickets: 45,
         featured: true,
@@ -184,7 +190,7 @@ describe("Email Confirmations & AI Platform Capabilities", () => {
         description: "Morning coastal wellness",
         venue: "Diani Reef",
         county: "Kwale",
-        starts_at: "2026-12-12T08:00:00Z",
+        starts_at: upcomingSat.toISOString(),
         min_price_kes: 4500,
         remaining_tickets: 20,
       },
@@ -195,7 +201,7 @@ describe("Email Confirmations & AI Platform Capabilities", () => {
         description: "Free networking for builders in Kilimani",
         venue: "iHub Kilimani",
         county: "Nairobi",
-        starts_at: "2026-12-13T15:00:00Z",
+        starts_at: upcomingSat.toISOString(),
         min_price_kes: 0,
         remaining_tickets: 80,
       },

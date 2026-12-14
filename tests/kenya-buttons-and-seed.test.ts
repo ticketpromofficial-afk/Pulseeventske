@@ -43,8 +43,8 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
     }
   });
 
-  test("KENYA_30_EVENTS defines 30 unique real Kenyan upcoming events with valid tiers", () => {
-    expect(KENYA_30_EVENTS).toHaveLength(30);
+  test("KENYA_30_EVENTS defines Sol Fest + 20 real Dec 15–Jan 5 Kenyan events with posters and zero was discounts", () => {
+    expect(KENYA_30_EVENTS).toHaveLength(21);
     const slugs = new Set<string>();
     const ids = new Set<string>();
 
@@ -57,10 +57,19 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
       slugs.add(ev.slug);
       ids.add(ev.id);
 
+      const startTime = new Date(ev.starts_at).getTime();
+      expect(startTime).toBeGreaterThanOrEqual(new Date("2026-12-15T00:00:00+03:00").getTime());
+      expect(startTime).toBeLessThanOrEqual(new Date("2027-01-05T23:59:59+03:00").getTime());
+
+      expect(ev.poster_url).toMatch(/^\/posters\/.+/);
+      const posterDiskPath = path.resolve(process.cwd(), "public", ev.poster_url.replace(/^\//, ""));
+      expect(fs.existsSync(posterDiskPath)).toBe(true);
+
       expect(ev.tiers.length).toBeGreaterThanOrEqual(1);
       for (const t of ev.tiers) {
         expect(t.capacity).toBeGreaterThan(0);
         expect(t.price_kes).toBeGreaterThanOrEqual(0);
+        expect(t.compare_at_price_kes).toBeNull();
       }
     }
   });
@@ -137,12 +146,17 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
 
     expect(css).toContain(".pulse-home .ev .art.art-has-poster");
     expect(css).toContain("height: auto;");
+    expect(css).toContain(".feat-marquee-media");
+    expect(css).toContain("height: 176px;");
+    expect(css).toContain(".feat-marquee-poster-img");
     expect(css).not.toContain(".art-poster-blur");
     expect(css).not.toContain(".art-blend");
 
     expect(pulseHomeSrc).toContain("art-has-poster");
     expect(pulseHomeSrc).toContain("kenya-flag-cover");
-    expect(pulseHomeSrc).toContain("width:100%;height:auto;display:block");
+    expect(pulseHomeSrc).toContain("art-poster");
+    expect(pulseHomeSrc).toContain("feat-marquee-media");
+    expect(pulseHomeSrc).toContain("feat-marquee-poster-img");
     expect(pulseHomeSrc).not.toContain("art-poster-blur");
     expect(pulseHomeSrc).not.toContain("art-blend");
 
@@ -203,5 +217,52 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
     expect(dashboardApiSrc).toContain("grossByEvent");
     expect(reconcileSrc).toContain("querySTKPush");
     expect(reconcileSrc).not.toContain("`ADM${Date.now()");
+  });
+
+  test("STK fallback helper offers direct Buy Goods payment via Till 4775224", () => {
+    const checkoutSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/events/EventCheckoutClient.tsx"),
+      "utf8"
+    );
+
+    expect(checkoutSrc).toContain('MPESA_TILL_NUMBER = "4775224"');
+    expect(checkoutSrc).toContain("Didn’t see the M-Pesa popup?");
+    expect(checkoutSrc).toContain("Buy Goods and Services");
+    expect(checkoutSrc).toContain("directTillOption");
+    expect(checkoutSrc).toContain("Hello TicketProm");
+    expect(checkoutSrc).not.toContain("Pulse Events");
+    expect(checkoutSrc).toContain("wa.me/13252024009");
+  });
+
+  test("home page and event assets use fast preloading, immutable cache headers, and compositor-friendly scroll styles", () => {
+    const homeSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/(site)/page.tsx"),
+      "utf8"
+    );
+    const pulseHomeSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/PulseExactApp.tsx"),
+      "utf8"
+    );
+    const nextCfg = fs.readFileSync(
+      path.resolve(process.cwd(), "next.config.mjs"),
+      "utf8"
+    );
+    const swSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "public/sw.js"),
+      "utf8"
+    );
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/globals.css"),
+      "utf8"
+    );
+
+    expect(homeSrc).toContain("preload(");
+    expect(pulseHomeSrc).toContain('decoding="async"');
+    expect(pulseHomeSrc).toContain('fetchpriority="high"');
+    expect(nextCfg).toContain("/posters/:path*");
+    expect(nextCfg).toContain("immutable");
+    expect(swSrc).toContain("isFastImmutableAsset");
+    expect(css).toContain("content-visibility: auto");
+    expect(css).toContain("translate3d(-50%, 0, 0)");
   });
 });

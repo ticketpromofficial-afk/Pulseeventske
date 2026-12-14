@@ -262,6 +262,22 @@ export async function getAccessToken(): Promise<string> {
 }
 
 /**
+ * Strips non-alphanumeric punctuation that Safaricom Daraja STK Push rejects (400.002.02).
+ */
+export function sanitizeDarajaText(
+  raw: string | undefined,
+  maxLen: number,
+  fallback: string
+): string {
+  const cleaned = (raw || "")
+    .replace(/[^A-Za-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const base = cleaned || fallback;
+  return base.slice(0, maxLen).trim() || fallback.slice(0, maxLen);
+}
+
+/**
  * Initiates an M-Pesa STK Push (Lipa Na M-Pesa Online).
  * If Daraja credentials are fully set, sends live request.
  * Otherwise, generates a simulated sandbox response to allow full development & testing.
@@ -284,6 +300,13 @@ export async function initiateSTKPush(
       `${businessShortCode}${cfg.passkey}${timestamp}`
     ).toString("base64");
 
+    const accountReference = sanitizeDarajaText(params.accountRef, 12, "TICKETPROM");
+    const transactionDesc = sanitizeDarajaText(
+      params.description || `TicketProm ${accountReference}`,
+      13,
+      "TicketProm"
+    );
+
     const payload = {
       BusinessShortCode: businessShortCode,
       Password: password,
@@ -294,8 +317,8 @@ export async function initiateSTKPush(
       PartyB: partyB,
       PhoneNumber: norm.phone,
       CallBackURL: params.callbackUrl,
-      AccountReference: params.accountRef.slice(0, 12),
-      TransactionDesc: (params.description || `TicketProm ${params.accountRef}`).slice(0, 13),
+      AccountReference: accountReference,
+      TransactionDesc: transactionDesc,
     };
 
     const res = await fetch(`${cfg.baseUrl}/mpesa/stkpush/v1/processrequest`, {
@@ -348,6 +371,7 @@ export interface STKQueryResponse {
   ResultDesc: string;
   CheckoutRequestID: string;
   status: "paid" | "pending" | "failed";
+  MpesaReceiptNumber?: string;
 }
 
 /**
@@ -442,11 +466,16 @@ export async function querySTKPush(
     const errorMessage = typeof data.errorMessage === "string" ? data.errorMessage : "";
 
     if (code === "0") {
+      const mpesaReceipt =
+        typeof data.MpesaReceiptNumber === "string" && data.MpesaReceiptNumber.trim()
+          ? data.MpesaReceiptNumber.trim()
+          : undefined;
       return {
         ResultCode: "0",
         ResultDesc: resultDesc || "Paid",
         CheckoutRequestID: checkoutRequestId,
         status: "paid",
+        ...(mpesaReceipt ? { MpesaReceiptNumber: mpesaReceipt } : {}),
       };
     }
 

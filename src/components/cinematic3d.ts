@@ -57,7 +57,7 @@ export function createCinematic3D(
       alpha: false,
       powerPreference: "high-performance",
     });
-    R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     R.toneMapping = THREE.ACESFilmicToneMapping;
     R.toneMappingExposure = dvEl ? 0.85 : 1.05;
   } catch {
@@ -100,7 +100,7 @@ export function createCinematic3D(
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
     if (R) {
-      R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       R.setSize(w, h, false);
     }
     cam.aspect = w / h;

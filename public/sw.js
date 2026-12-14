@@ -7,7 +7,7 @@
  *  • Everything else (public GET)  → Network-First with safe Response fallback
  * ───────────────────────────────────────────────────────────────────────────── */
 
-const CACHE_NAME = "ticketprom-v2";
+const CACHE_NAME = "ticketprom-v3";
 const APP_SHELL = [
   "/scanner",
   "/manifest.json",
@@ -241,8 +241,32 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Only cache static shell & public pages on GET, always returning a valid Response
+  // Cache-First for immutable posters, brand logos, icons, and hashed Next.js static bundles
   if (event.request.method === "GET") {
+    const reqUrl = new URL(event.request.url);
+    const isFastImmutableAsset =
+      reqUrl.origin === self.location.origin &&
+      (reqUrl.pathname.startsWith("/posters/") ||
+        reqUrl.pathname.startsWith("/brands/") ||
+        reqUrl.pathname.startsWith("/icons/") ||
+        reqUrl.pathname.startsWith("/_next/static/"));
+
+    if (isFastImmutableAsset) {
+      event.respondWith(
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
+          return fetch(event.request).then((resp) => {
+            if (resp.ok) {
+              const clone = resp.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
+            }
+            return resp;
+          });
+        })
+      );
+      return;
+    }
+
     event.respondWith(
       fetch(event.request)
         .then((resp) => {

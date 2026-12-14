@@ -456,18 +456,15 @@ export default function PulseExactApp({
         const pool = ordered.slice(0, 8);
         const looped = pool.length > 0 ? [...pool, ...pool] : [];
         featTrackEl.innerHTML = looped
-          .map((e) => {
+          .map((e, idx) => {
             const safePoster = sanitizeUrl(e.posterUrl);
+            const isHeroImg = idx < 4;
             const badgeText =
               e.promo >= 2 ? "Featured" : e.promo === 1 ? "Boosted" : "Upcoming";
             return `<a class="feat-marquee-card" href="/events/${esc(e.slug || e.id)}">
               <div class="kenya-ribbon"></div>
-              <div class="${
-                safePoster ? "" : "kenya-flag-cover"
-              }" style="position:relative;${
-                safePoster
-                  ? "overflow:hidden"
-                  : "height:176px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;color:#ffffff;overflow:hidden"
+              <div class="feat-marquee-media kenya-flag-cover ${
+                safePoster ? "feat-marquee-media--poster" : "feat-marquee-media--flag"
               }">
                 ${
                   safePoster
@@ -475,7 +472,9 @@ export default function PulseExactApp({
                         safePoster
                       )}" alt="${esc(
                         e.title
-                      )}" loading="lazy" style="width:100%;height:auto;display:block;position:relative;z-index:1" />`
+                      )}" width="296" height="176" loading="eager" decoding="async"${
+                        isHeroImg ? ' fetchpriority="high"' : ""
+                      } class="feat-marquee-poster-img" />`
                     : ""
                 }
                 <div style="${
@@ -483,7 +482,7 @@ export default function PulseExactApp({
                     ? "position:absolute;top:10px;left:10px;right:10px;z-index:4;"
                     : "position:relative;z-index:4;"
                 }display:flex;justify-content:space-between;align-items:center;gap:8px">
-                  <span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(11,13,12,0.68)">${esc(
+                  <span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(11,13,12,0.68);color:#ffffff">${esc(
                     e.cat
                   )}</span>
                   <span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;background:#ffffff;color:#0b0d0c">${badgeText}</span>
@@ -553,7 +552,7 @@ export default function PulseExactApp({
       if (gridEl) {
         gridEl.innerHTML = homeList.length
           ? homeList
-              .map((e) => {
+              .map((e, idx) => {
                 const safePoster = sanitizeUrl(e.posterUrl);
                 const totalRem = e.tiers.reduce((s, t) => s + Math.max(0, t.l || 0), 0);
                 const totalCap = e.tiers.reduce((s, t) => s + Math.max(0, t.capacity || 0), 0);
@@ -579,7 +578,9 @@ export default function PulseExactApp({
                         safePoster
                       )}" alt="${esc(
                         e.title
-                      )}" loading="lazy" class="art-poster" />`
+                      )}" loading="eager" decoding="async"${
+                        idx < 3 ? ' fetchpriority="high"' : ""
+                      } class="art-poster" />`
                     : `<span class="art-title">${esc(e.title)}</span>`
                 }${scarcityBadge}${
                   e.promo > 1
@@ -1320,19 +1321,20 @@ export default function PulseExactApp({
       const isMobile = window.matchMedia("(max-width: 767px)").matches;
       const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+      const dpr = window.devicePixelRatio || 1;
       try {
         R = new THREE.WebGLRenderer({
           canvas: cv,
-          antialias: true,
+          antialias: !isMobile || dpr < 1.5,
           alpha: true,
-          powerPreference: "high-performance",
+          powerPreference: isMobile ? "low-power" : "high-performance",
         });
       } catch {
         // fallback handled by CSS background
       }
 
       if (R) {
-        R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        R.setPixelRatio(Math.min(dpr, isMobile ? 1.25 : 1.5));
         const S = new THREE.Scene();
 
         S.add(new THREE.AmbientLight(0xffffff, 0.95));
@@ -1353,7 +1355,7 @@ export default function PulseExactApp({
 
         const C = new THREE.PerspectiveCamera(70, 1, 0.1, 600);
         const LEN = 420;
-        const N = isMobile ? 36 : 60;
+        const N = isMobile ? 22 : 42;
         const rings: THREE.Mesh[] = [];
         const beams: THREE.Mesh[] = [];
 
@@ -1362,8 +1364,8 @@ export default function PulseExactApp({
         const getPalette = () => (isDark() ? darkPalette : lightPalette);
 
         const pal = getPalette();
-        const torusRadialSegs = 10;
-        const torusTubularSegs = isMobile ? 64 : 72;
+        const torusRadialSegs = 8;
+        const torusTubularSegs = isMobile ? 36 : 52;
         for (let i = 0; i < N; i++) {
           const r = new THREE.Mesh(
             new THREE.TorusGeometry(
@@ -1401,7 +1403,7 @@ export default function PulseExactApp({
         }
         const dropTex = new THREE.CanvasTexture(dropCanvas);
 
-        const pc = isMobile ? 640 : 1400;
+        const pc = isMobile ? 300 : 680;
         const pp = new Float32Array(pc * 3);
         const pColors = new Float32Array(pc * 3);
         const tmpC = new THREE.Color();
@@ -1455,7 +1457,7 @@ export default function PulseExactApp({
           speed: number;
         }[] = [];
 
-        const dropletCount = isMobile ? 22 : 48;
+        const dropletCount = isMobile ? 12 : 24;
         for (let dIdx = 0; dIdx < dropletCount; dIdx++) {
           const angle = Math.random() * Math.PI * 2;
           const rad = 6.2 + Math.random() * 11.5;
@@ -1543,7 +1545,7 @@ export default function PulseExactApp({
           if (!R || !cv) return;
           const w = cv.clientWidth || window.innerWidth;
           const h = cv.clientHeight || window.innerHeight;
-          R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          R.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5));
           R.setSize(w, h, false);
           C.aspect = w / h;
           C.updateProjectionMatrix();
@@ -1634,12 +1636,30 @@ export default function PulseExactApp({
       }
     };
 
-    idleTimer = setTimeout(() => {
-      initThreeScene().catch(() => {});
-    }, 60);
+    const scheduleScene = () => {
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof win.requestIdleCallback === "function") {
+        const ricId = win.requestIdleCallback(
+          () => {
+            initThreeScene().catch(() => {});
+          },
+          { timeout: 600 }
+        );
+        return () => win.cancelIdleCallback?.(ricId);
+      }
+      const tid = setTimeout(() => {
+        initThreeScene().catch(() => {});
+      }, 220);
+      return () => clearTimeout(tid);
+    };
+    const cancelSceneSchedule = scheduleScene();
 
     return () => {
       ac.abort();
+      cancelSceneSchedule();
       if (idleTimer) clearTimeout(idleTimer);
       if (animId) cancelAnimationFrame(animId);
       cleanupCheckout();

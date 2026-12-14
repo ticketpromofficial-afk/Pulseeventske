@@ -2,6 +2,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { formatDate, formatDateRange } from "@/lib/format";
 import { sanitizeUrl } from "@/lib/sanitize";
 import { getSiteCms } from "@/lib/cms";
+import { KENYA_30_EVENTS } from "@/lib/kenya-30-events";
 import type { FeeMode } from "@/lib/ticket-engine";
 
 export interface PublicTier {
@@ -76,6 +77,7 @@ export const KENYAN_COUNTIES = [
   "Kwale",
   "Nakuru",
   "Kisumu",
+  "Kisii",
   "Kiambu",
   "Uasin Gishu",
   "Kilifi",
@@ -146,63 +148,42 @@ export function matchesDateWindow(startsAtIso: string, windowType: DateWindow): 
   return true;
 }
 
-export const FALLBACK_SEED_EVENTS: PublicEvent[] = [
-  {
-    id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    slug: "ticket-promo-nairobi-festival-2026",
-    title: "Nairobi Live Music Festival",
-    cat: "Music",
-    date: "26–28 Dec 2026",
-    startsAt: "2026-12-26T14:00:00+03:00",
-    endsAt: "2026-12-28T23:59:00+03:00",
-    venue: "Uhuru Gardens, Nairobi",
-    county: "Nairobi",
-    hue: 0,
-    promo: 2,
-    desc: "Three days, four stages and a light show for 60,000 people. Benga, Afro-fusion and electronic acts under one sky.",
-    tiers: [
-      { n: "Saturday Day Pass", p: 1500, l: 240, perks: ["Saturday general admission", "Main stage access"] },
-      { n: "3-Day Full Pass", p: 3500, l: 86, perks: ["Full 3-day access", "All stages", "Free shuttle from CBD"] },
-      { n: "VIP Front Row", p: 9500, l: 12, perks: ["VIP elevated lounge", "Front-row pit", "Complimentary drinks"] },
-    ],
-  },
-  {
-    id: "b2c3d4e5-f6a7-8901-bcde-f12345678901",
-    slug: "savanna-dev-ai-summit-2027",
-    title: "Savanna Dev and AI Summit",
-    cat: "Conference",
-    date: "12 Feb 2027",
-    startsAt: "2027-02-12T08:30:00+03:00",
-    endsAt: "2027-02-12T18:00:00+03:00",
-    venue: "KICC, Nairobi",
-    county: "Nairobi",
-    hue: 0.58,
-    promo: 0,
-    desc: "One day of talks, workshops and hiring for Kenyan builders. Meet founders, engineers and investors from across East Africa.",
-    tiers: [
-      { n: "Standard Delegate", p: 2500, l: 300, perks: ["Keynote access", "Expo floor", "Lunch included"] },
-      { n: "Pro Workshop Pass", p: 6000, l: 90, perks: ["All keynotes", "Hands-on AI labs", "Investor networking mixer"] },
-    ],
-  },
-  {
-    id: "c3d4e5f6-a7b8-9012-cdef-123456789012",
-    slug: "diani-sunset-beach-rave-2027",
-    title: "Diani Sunset Beach Rave",
-    cat: "Nightlife",
-    date: "2 Jan 2027",
-    startsAt: "2027-01-02T16:00:00+03:00",
-    endsAt: "2027-01-03T06:00:00+03:00",
-    venue: "Diani Beach, Kwale",
-    county: "Kwale",
-    hue: 0.83,
-    promo: 0,
-    desc: "Sunset sets on the sand, then a long night by the Indian Ocean. Shuttles run from Mombasa.",
-    tiers: [
-      { n: "Early Bird Entry", p: 1200, l: 40, perks: ["Sunset entry before 7 PM", "Beach stage"] },
-      { n: "Regular Pass", p: 1800, l: 400, perks: ["All-night beach access", "Shuttle from Diani center"] },
-    ],
-  },
-];
+export const FALLBACK_SEED_EVENTS: PublicEvent[] = KENYA_30_EVENTS.map((ev) => ({
+  id: ev.id,
+  slug: ev.slug,
+  title: ev.title,
+  cat: ev.category,
+  date: formatDateRange(ev.starts_at, ev.ends_at),
+  startsAt: ev.starts_at,
+  endsAt: ev.ends_at,
+  venue: ev.venue,
+  county: ev.county,
+  hue: ev.theme_hue,
+  promo: ev.promo_level,
+  posterUrl: ev.poster_url,
+  featuredOverride: ev.featured_override,
+  desc: ev.description,
+  eventFormat: ev.event_format,
+  feeMode: ev.fee_mode,
+  organizerVerified: ev.organizer_verified,
+  highlights: ev.highlights,
+  faqs: ev.faqs,
+  tiers: ev.tiers.map((t) => ({
+    n: t.name,
+    p: t.price_kes,
+    compareAtPriceKes: null,
+    badgeText: t.badge_text,
+    l: t.capacity,
+    capacity: t.capacity,
+    sold: 0,
+    perks: t.perks,
+    tierType: t.tier_type,
+    ticketsPerUnit: t.tickets_per_unit ?? 1,
+    maxScans: t.max_scans ?? 1,
+    groupDiscountMinQty: t.group_discount_min_qty ?? null,
+    groupDiscountPct: t.group_discount_pct ?? 0,
+  })),
+}));
 
 interface RawDbTier {
   id: string;

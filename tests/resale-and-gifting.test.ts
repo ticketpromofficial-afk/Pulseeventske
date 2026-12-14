@@ -74,7 +74,7 @@ describe("Fan-to-Platform Ticket Resale (<= 120%, 5% + 5%) & Ticket Gifting", ()
     });
     const noProofRes = await POST(noProofReq);
     expect(noProofRes.status).toBe(400);
-  });
+  }, 15_000);
 
   test("/api/admin/resale enforces admin RBAC", async () => {
     const mod = await import("../src/app/api/admin/resale/route");

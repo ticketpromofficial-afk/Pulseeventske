@@ -116,6 +116,8 @@ export default function PartnersMarquee({
                       alt={`${partner.name} logo`}
                       width={48}
                       height={28}
+                      loading="eager"
+                      decoding="async"
                       unoptimized
                       className="max-w-full max-h-full w-auto h-auto object-contain"
                     />

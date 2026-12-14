@@ -26,6 +26,8 @@ import {
   getGroupDiscountNudge,
 } from "@/lib/ticket-engine";
 
+const MPESA_TILL_NUMBER = "4775224";
+
 function formatCountdown(targetIso: string, nowMs: number): string | null {
   const targetMs = new Date(targetIso).getTime();
   if (isNaN(targetMs) || targetMs <= nowMs) return null;
@@ -83,6 +85,7 @@ export default function EventCheckoutClient({
   const [showStkHelp, setShowStkHelp] = useState(false);
   const [verifyingManual, setVerifyingManual] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [copiedTill, setCopiedTill] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Sold-Out Waitlist state
@@ -150,13 +153,6 @@ export default function EventCheckoutClient({
   const subtotalAfterGroupKes = Math.max(0, rawSubtotalKes - groupDiscountKes);
   const totalUnits = cartLines.reduce((s, l) => s + l.qty, 0);
   const totalPasses = cartLines.reduce((s, l) => s + l.totalPasses, 0);
-  const compareAtSavingsKes = cartLines.reduce((s, l) => {
-    const comp = l.tier.compareAtPriceKes;
-    if (typeof comp === "number" && comp > l.tier.p) {
-      return s + (comp - l.tier.p) * l.qty;
-    }
-    return s;
-  }, 0);
 
   const promoDiscountKes = appliedPromo
     ? Math.min(subtotalAfterGroupKes, appliedPromo.discountKes)
@@ -522,6 +518,47 @@ export default function EventCheckoutClient({
   const activeWaitlistTier =
     waitlistTierIdx !== null ? tiers[waitlistTierIdx] || tiers[0] : null;
 
+  const directTillWhatsappHref = `https://wa.me/13252024009?text=${encodeURIComponent(
+    `Hello TicketProm, I paid ${formatKES(totals.buyerTotalKes)} via Buy Goods Till ${MPESA_TILL_NUMBER} for ${event.title}${
+      phone ? ` (Phone: ${phone})` : ""
+    }${checkoutId ? ` [Ref: ${checkoutId}]` : ""}. Please confirm my QR ticket.`
+  )}`;
+
+  const directTillOption = (
+    <div className="mt-2.5 pt-2.5 border-t border-[var(--line)] space-y-2">
+      <div className="font-bold text-[var(--ink)]">
+        Or pay directly via M-Pesa Till {MPESA_TILL_NUMBER}
+      </div>
+      <p className="text-[var(--mute)] leading-relaxed m-0">
+        Go to <b>M-Pesa → Buy Goods and Services</b>, enter Till{" "}
+        <b className="font-mono text-[var(--ink)]">{MPESA_TILL_NUMBER}</b>, and pay{" "}
+        <b className="text-[var(--ink)]">{formatKES(totals.buyerTotalKes)}</b>.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            navigator.clipboard?.writeText(MPESA_TILL_NUMBER);
+            setCopiedTill(true);
+            setTimeout(() => setCopiedTill(false), 2000);
+          }}
+          className="btn-secondary text-xs py-1.5 px-2.5"
+        >
+          {copiedTill ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+          {copiedTill ? `Copied ${MPESA_TILL_NUMBER}` : `Copy Till ${MPESA_TILL_NUMBER}`}
+        </button>
+        <a
+          href={directTillWhatsappHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn-secondary text-xs py-1.5 px-2.5"
+        >
+          Send Till SMS on WhatsApp
+        </a>
+      </div>
+    </div>
+  );
+
   if (salesClosed) {
     return (
       <section className="card p-6 md:p-8 max-w-lg mx-auto text-center space-y-3">
@@ -573,12 +610,6 @@ export default function EventCheckoutClient({
             const countdown = tier.salesEnd
               ? formatCountdown(tier.salesEnd, nowMs)
               : null;
-            const hasCompareAnchor =
-              typeof tier.compareAtPriceKes === "number" &&
-              tier.compareAtPriceKes > tier.p;
-            const anchorSaveKes = hasCompareAnchor
-              ? tier.compareAtPriceKes! - tier.p
-              : 0;
             const badgeLabel =
               tier.badgeText ||
               (soldOut
@@ -635,16 +666,6 @@ export default function EventCheckoutClient({
                     >
                       {tier.p > 0 ? formatKES(tier.p) : "Free"}
                     </p>
-                    {hasCompareAnchor && (
-                      <>
-                        <span className="text-xs line-through text-[var(--mute)]">
-                          {formatKES(tier.compareAtPriceKes!)}
-                        </span>
-                        <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                          Save {formatKES(anchorSaveKes)}
-                        </span>
-                      </>
-                    )}
                   </div>
 
                   {countdown && !soldOut && (
@@ -902,6 +923,7 @@ export default function EventCheckoutClient({
                     <li>On dual-SIM phones, open <b>SIM Toolkit → M-Pesa</b> if prompted.</li>
                     <li>If you already received the M-Pesa SMS, tap Verify below.</li>
                   </ul>
+                  {directTillOption}
                 </div>
               )}
 
@@ -965,6 +987,9 @@ export default function EventCheckoutClient({
                 >
                   Edit Order
                 </button>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-left text-xs">
+                {directTillOption}
               </div>
             </form>
           ) : (
@@ -1070,12 +1095,6 @@ export default function EventCheckoutClient({
                       {formatKES(rawSubtotalKes)}
                     </span>
                   </div>
-                  {compareAtSavingsKes > 0 && (
-                    <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
-                      <span>Early-Bird / Door Price Savings</span>
-                      <span className="font-mono">-{formatKES(compareAtSavingsKes)}</span>
-                    </div>
-                  )}
                   {groupDiscountKes > 0 && (
                     <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
                       <span>Squad Group Discount</span>

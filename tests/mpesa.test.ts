@@ -8,6 +8,7 @@ import {
   querySTKPush,
   resolveDarajaShortcodes,
   resolveMpesaCallbackUrl,
+  sanitizeDarajaText,
 } from "../src/lib/mpesa";
 
 describe("normalizeKenyanPhone", () => {
@@ -230,5 +231,13 @@ describe("Daraja STK Push configuration & payload", () => {
     expect(rLowBal.ResultDesc).toContain("Insufficient M-Pesa balance");
 
     expect(formatDarajaFailureMessage("1032", "Request cancelled by user")).toContain("cancelled");
+  });
+
+  test("sanitizeDarajaText strips Daraja-unsafe punctuation and enforces length bounds", () => {
+    expect(sanitizeDarajaText("VIP (Phase 2) + Drinks & Lounge", 13, "TicketProm")).toBe(
+      "VIP Phase 2 D"
+    );
+    expect(sanitizeDarajaText("TICKET-PROM:2026", 12, "TICKETPROM")).toBe("TICKET PROM");
+    expect(sanitizeDarajaText("!!!", 12, "TICKETPROM")).toBe("TICKETPROM");
   });
 });

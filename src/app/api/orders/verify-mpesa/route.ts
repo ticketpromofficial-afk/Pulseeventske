@@ -60,7 +60,28 @@ export async function POST(req: NextRequest) {
       // 2. Query Safaricom Daraja STK Push Query API
       const qRes = await querySTKPush(checkoutRequestId);
       if (qRes.status === "paid" && existing) {
-        const fallbackReceipt = `MPQ${Date.now().toString().slice(-7)}`;
+        // Check if callback metadata already logged the real Safaricom MpesaReceiptNumber
+        let resolvedReceipt = qRes.MpesaReceiptNumber || "";
+        if (!resolvedReceipt) {
+          const { data: peRows } = await supabaseAdmin
+            .from("payment_events")
+            .select("payload")
+            .eq("checkout_request_id", checkoutRequestId)
+            .order("received_at", { ascending: false })
+            .limit(3);
+          for (const row of peRows || []) {
+            const p = row.payload as {
+              Body?: { stkCallback?: { CallbackMetadata?: { Item?: Array<{ Name?: string; Value?: unknown }> } } };
+            } | null;
+            const items = p?.Body?.stkCallback?.CallbackMetadata?.Item || [];
+            const recItem = items.find((i) => i.Name === "MpesaReceiptNumber")?.Value;
+            if (recItem) {
+              resolvedReceipt = String(recItem).trim();
+              break;
+            }
+          }
+        }
+        const fallbackReceipt = resolvedReceipt || `MPQ${Date.now().toString().slice(-7)}`;
         const { data: confirmRes } = await supabaseAdmin.rpc(
           "confirm_reservation",
           {

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { preload } from "react-dom";
 import { MapPin, Calendar, Share2 } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import Footer from "@/components/ui/Footer";
@@ -78,6 +79,9 @@ export default async function EventDetailPage({ params }: Props) {
   }
 
   const safePoster = sanitizeUrl(event.posterUrl);
+  if (safePoster) {
+    preload(safePoster, { as: "image", fetchPriority: "high" });
+  }
   const prices = event.tiers.map((t) => t.p);
   const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
   const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
@@ -254,6 +258,8 @@ export default async function EventDetailPage({ params }: Props) {
                   <img
                     src={safePoster}
                     alt={event.title}
+                    decoding="async"
+                    fetchPriority="high"
                     className="w-full h-auto block"
                   />
                 </div>
