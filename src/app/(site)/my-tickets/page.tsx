@@ -11,6 +11,7 @@ import {
   Check,
   Search,
   ExternalLink,
+  X,
 } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import Footer from "@/components/ui/Footer";
@@ -1568,15 +1569,36 @@ function MyTicketsContent() {
       {buyingListing && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setBuyingListing(null)}
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            setBuyingListing(null);
+            setBuyCheckoutId("");
+            setBuyPaidPassUrl("");
+          }}
         >
           <div
-            className="panel !p-6 max-w-md w-full space-y-4 bg-[var(--card)]"
+            className="panel !p-6 max-w-md w-full max-h-[90dvh] overflow-y-auto space-y-4 bg-[var(--card)] relative"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-lg font-extrabold" style={{ fontFamily: "Syne" }}>
-              Buy Verified Pass • {formatKES(buyingListing.buyerTotalKes)}
-            </h3>
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-lg font-extrabold" style={{ fontFamily: "Syne" }}>
+                Buy Verified Pass • {formatKES(buyingListing.buyerTotalKes)}
+              </h3>
+              <button
+                type="button"
+                data-plain-btn="true"
+                aria-label="Close purchase window"
+                onClick={() => {
+                  setBuyingListing(null);
+                  setBuyCheckoutId("");
+                  setBuyPaidPassUrl("");
+                }}
+                className="w-8 h-8 rounded-full border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] flex items-center justify-center cursor-pointer shrink-0 hover:border-[var(--ink)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
             <p className="text-xs text-[var(--mute)]">
               {buyingListing.eventTitle} ({buyingListing.tierName}). A fresh verified QR pass is issued to your phone on M-Pesa confirmation.
             </p>
@@ -1650,7 +1672,7 @@ function MyTicketsContent() {
                   className="btn-gradient text-xs"
                 >
                   {buyBusy
-                    ? "Sending STK…"
+                    ? "Sending Prompt…"
                     : `Pay ${formatKES(buyingListing.buyerTotalKes)}`}
                 </button>
               </div>

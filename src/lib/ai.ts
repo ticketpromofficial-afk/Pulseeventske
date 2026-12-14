@@ -733,7 +733,7 @@ function heuristicEventDraft(input: EventCopilotInput): EventCopilotDraft {
       : "";
 
   const description = isOnline
-    ? `Join ${inferredTitle} live from anywhere in Kenya and beyond.${notePart} Lock in your instant digital access link via M-Pesa STK Push in seconds.`
+    ? `Join ${inferredTitle} live from anywhere in Kenya and beyond.${notePart} Lock in your instant digital access link with M-Pesa in seconds.`
     : `Experience ${inferredTitle} at ${venue}, ${county} — curated for high-energy connection, crisp production, and smooth entry.${notePart} Book via M-Pesa and get your QR pass delivered straight to your phone and email.`;
 
   const highlights = isOnline

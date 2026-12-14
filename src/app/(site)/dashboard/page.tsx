@@ -825,7 +825,7 @@ function OrganizerDashboardContent() {
       setBoostStage("awaiting_pin");
       setBoostStatusMsg(
         data.customerMessage ||
-          "M-Pesa STK Push sent! Enter your PIN on your phone to activate promotion."
+          "M-Pesa payment prompt sent! Enter your PIN on your phone to activate promotion."
       );
     } catch (err) {
       setBoostStage("failed");
@@ -2535,7 +2535,7 @@ function OrganizerDashboardContent() {
                   <p className="text-xs font-semibold text-red-400">{boostStatusMsg}</p>
                 )}
                 <button type="submit" disabled={boosting} className="btn w-full justify-center font-bold">
-                  {boosting ? "Sending STK Push…" : "Pay via M-Pesa & Boost"}
+                  {boosting ? "Sending Prompt…" : "Pay via M-Pesa & Boost"}
                 </button>
               </form>
             )}

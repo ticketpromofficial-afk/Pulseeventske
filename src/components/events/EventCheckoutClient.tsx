@@ -16,6 +16,7 @@ import {
   Sparkles,
   Smartphone,
   Gift,
+  X,
 } from "lucide-react";
 import { formatKES } from "@/lib/format";
 import { validateEmail, validatePersonName, validatePhone } from "@/lib/form-validation";
@@ -120,6 +121,33 @@ export default function EventCheckoutClient({
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, []);
+
+  const showPaymentModal =
+    status === "awaiting_pin" || status === "paid" || status === "failed";
+
+  const closePaymentModal = () => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    setStatus("idle");
+    setErrMsg("");
+  };
+
+  useEffect(() => {
+    if (!showPaymentModal || typeof document === "undefined") return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        if (pollRef.current) clearInterval(pollRef.current);
+        setStatus("idle");
+        setErrMsg("");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showPaymentModal]);
 
   const cartLines = useMemo(() => {
     return tiers
@@ -433,8 +461,8 @@ export default function EventCheckoutClient({
       pollRef.current = setInterval(async () => {
         const now = Date.now();
         const elapsedMs = now - startedAtMs;
-        if (elapsedMs >= 15_000) setShowStkHelp(true);
-        if (elapsedMs >= 18_000) setCanManualVerify(true);
+        if (elapsedMs >= 10_000) setShowStkHelp(true);
+        if (elapsedMs >= 15_000) setCanManualVerify(true);
 
         if (now >= deadlineMs) {
           if (pollRef.current) clearInterval(pollRef.current);
@@ -821,177 +849,6 @@ export default function EventCheckoutClient({
                 {waitBusy ? "Saving…" : "Notify Me Instantly via SMS"}
               </button>
             </form>
-          ) : status === "paid" ? (
-            <div className="text-center space-y-4 pt-2">
-              <div className="w-12 h-12 rounded-full bg-emerald-500/15 border-2 border-[var(--b)] text-[var(--b)] flex items-center justify-center mx-auto">
-                <Check className="w-6 h-6" />
-              </div>
-              <h3 className="text-xl font-extrabold" style={{ fontFamily: "Syne" }}>
-                You’re In! Pass Confirmed
-              </h3>
-              <p className="text-xs text-[var(--mute)]">
-                M-Pesa Receipt: <b className="text-[var(--ink)] font-mono">{receipt}</b>
-              </p>
-              <div className="space-y-2">
-                {tickets.map((t) => (
-                  <Link
-                    key={t.code}
-                    href={`/tickets/${t.code}${t.accessToken ? `?t=${encodeURIComponent(t.accessToken)}` : ""}`}
-                    className="btn-gradient w-full justify-center text-sm"
-                  >
-                    Open QR Gate Pass ({t.code})
-                  </Link>
-                ))}
-                {orderUrl && (
-                  <Link
-                    href={orderUrl}
-                    className="btn-secondary w-full justify-center text-xs"
-                  >
-                    View Order Hub &amp; PDF Downloads →
-                  </Link>
-                )}
-              </div>
-
-              {/* Viral WhatsApp Crew Invite Loop */}
-              <div className="p-4 rounded-2xl bg-[var(--bg)] border border-[var(--line)] text-left space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-[var(--ink)]">
-                  <Sparkles className="w-4 h-4 text-[var(--b)]" />
-                  Don’t pull up solo — invite your crew
-                </div>
-                <p className="text-[11px] text-[var(--mute)]">
-                  Share this event in your WhatsApp group so your friends lock in passes before the price goes up.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href={`https://wa.me/?text=${crewInviteText}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-primary text-xs flex-1 justify-center"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    Invite Crew on WhatsApp
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(eventUrl).catch(() => {});
-                      setCopiedShare(true);
-                      setTimeout(() => setCopiedShare(false), 2000);
-                    }}
-                    className="btn-secondary text-xs"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    {copiedShare ? "Copied!" : "Copy Link"}
-                  </button>
-                  <a
-                    href={`/api/events/${event.slug || event.id}/ics`}
-                    className="btn-secondary text-xs"
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                    Calendar
-                  </a>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setStatus("idle")}
-                className="btn-secondary text-xs w-full justify-center"
-              >
-                Buy Another Pass
-              </button>
-            </div>
-          ) : status === "awaiting_pin" ? (
-            <div className="text-center space-y-4 py-4">
-              <div className="mpesa-pulse-ring mx-auto" />
-              <h3 className="text-xl font-extrabold" style={{ fontFamily: "Syne" }}>
-                Processing — please check your phone to authorize
-              </h3>
-              <p className="text-sm text-[var(--mute)]">
-                Confirm the prompt on <b className="text-[var(--ink)]">{phone}</b> for{" "}
-                <b className="text-[var(--b)]">{formatKES(totals.buyerTotalKes)}</b>.
-              </p>
-
-              {showStkHelp && (
-                <div className="p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-left text-xs space-y-1.5">
-                  <div className="font-bold text-[var(--ink)] flex items-center gap-1.5">
-                    <Smartphone className="w-3.5 h-3.5 text-[var(--a)]" />
-                    Didn’t see the M-Pesa popup?
-                  </div>
-                  <ul className="text-[var(--mute)] space-y-1 pl-4 m-0">
-                    <li>Keep your screen unlocked for 10 seconds on your Safaricom SIM.</li>
-                    <li>On dual-SIM phones, open <b>SIM Toolkit → M-Pesa</b> if prompted.</li>
-                    <li>If you already received the M-Pesa SMS, tap Verify below.</li>
-                  </ul>
-                  {directTillOption}
-                </div>
-              )}
-
-              {errMsg && <p className="text-xs text-[var(--a)]">{errMsg}</p>}
-              {canManualVerify && (
-                <button
-                  type="button"
-                  onClick={handleManualVerify}
-                  disabled={verifyingManual}
-                  className="btn-secondary text-xs w-full justify-center"
-                >
-                  {verifyingManual
-                    ? "Checking Safaricom…"
-                    : "Already paid? Verify M-Pesa Status"}
-                </button>
-              )}
-            </div>
-          ) : status === "failed" ? (
-            <form onSubmit={handlePay} className="space-y-4 pt-2">
-              <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/40 text-red-600 dark:text-red-300 text-xs font-semibold">
-                {errMsg || "We apologize, we were unable to process your payment. Try again."}
-              </div>
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
-                  Phone
-                </label>
-                <input
-                  type="tel"
-                  required
-                  inputMode="tel"
-                  autoComplete="tel"
-                  placeholder="Phone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </div>
-              <button
-                type="submit"
-                className="btn-gradient w-full text-sm py-3.5 justify-center"
-              >
-                Retry Again • {formatKES(totals.buyerTotalKes)}
-              </button>
-              <div className="flex flex-wrap gap-2 justify-between">
-                {checkoutId && (
-                  <button
-                    type="button"
-                    onClick={handleManualVerify}
-                    disabled={verifyingManual}
-                    className="btn-secondary text-xs flex-1 justify-center"
-                  >
-                    {verifyingManual ? "Checking Safaricom…" : "Verify M-Pesa Status"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStatus("idle");
-                    setErrMsg("");
-                  }}
-                  className="btn-secondary text-xs flex-1 justify-center"
-                >
-                  Edit Order
-                </button>
-              </div>
-              <div className="p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-left text-xs">
-                {directTillOption}
-              </div>
-            </form>
           ) : (
             <form onSubmit={handlePay} className="space-y-4 pt-2">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1259,6 +1116,224 @@ export default function EventCheckoutClient({
           )}
         </div>
       </section>
+      )}
+
+      {/* Payment Processing, Confirmation & Retry Modal */}
+      {showPaymentModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="M-Pesa Payment Status"
+          onClick={closePaymentModal}
+        >
+          <div
+            className="card w-full max-w-md max-h-[90dvh] flex flex-col relative overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="kenya-ribbon shrink-0" />
+            <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3 border-b border-[var(--line)] bg-[var(--card)] shrink-0">
+              <span
+                className="text-xs font-bold uppercase tracking-wider text-[var(--mute)]"
+                style={{ fontFamily: "'JetBrains Mono', monospace" }}
+              >
+                {status === "paid"
+                  ? "Ticket Confirmed"
+                  : status === "awaiting_pin"
+                  ? "M-Pesa Checkout"
+                  : "Payment Retry"}
+              </span>
+              <button
+                type="button"
+                onClick={closePaymentModal}
+                data-plain-btn="true"
+                aria-label="Close payment window"
+                className="w-9 h-9 rounded-full border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] flex items-center justify-center cursor-pointer shrink-0 hover:border-[var(--ink)] transition-colors"
+              >
+                <X className="w-4 h-4 stroke-[2.25]" />
+              </button>
+            </div>
+
+            <div className="p-5 sm:p-6 overflow-y-auto flex-1">
+              {status === "paid" ? (
+                <div className="text-center space-y-4">
+                <div className="w-12 h-12 rounded-full bg-emerald-500/15 border-2 border-[var(--b)] text-[var(--b)] flex items-center justify-center mx-auto">
+                  <Check className="w-6 h-6" />
+                </div>
+                <h3 className="text-xl font-extrabold" style={{ fontFamily: "Syne" }}>
+                  You’re In! Pass Confirmed
+                </h3>
+                <p className="text-xs text-[var(--mute)]">
+                  M-Pesa Receipt: <b className="text-[var(--ink)] font-mono">{receipt}</b>
+                </p>
+                <div className="space-y-2">
+                  {tickets.map((t) => (
+                    <Link
+                      key={t.code}
+                      href={`/tickets/${t.code}${t.accessToken ? `?t=${encodeURIComponent(t.accessToken)}` : ""}`}
+                      className="btn-gradient w-full justify-center text-sm"
+                    >
+                      Open QR Gate Pass ({t.code})
+                    </Link>
+                  ))}
+                  {orderUrl && (
+                    <Link
+                      href={orderUrl}
+                      className="btn-secondary w-full justify-center text-xs"
+                    >
+                      View Order Hub &amp; PDF Downloads →
+                    </Link>
+                  )}
+                </div>
+
+                {/* Viral WhatsApp Crew Invite Loop */}
+                <div className="p-4 rounded-2xl bg-[var(--bg)] border border-[var(--line)] text-left space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--ink)]">
+                    <Sparkles className="w-4 h-4 text-[var(--b)]" />
+                    Don’t pull up solo — invite your crew
+                  </div>
+                  <p className="text-[11px] text-[var(--mute)]">
+                    Share this event in your WhatsApp group so your friends lock in passes before the price goes up.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={`https://wa.me/?text=${crewInviteText}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-primary text-xs flex-1 justify-center"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      Invite Crew on WhatsApp
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(eventUrl).catch(() => {});
+                        setCopiedShare(true);
+                        setTimeout(() => setCopiedShare(false), 2000);
+                      }}
+                      className="btn-secondary text-xs"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {copiedShare ? "Copied!" : "Copy Link"}
+                    </button>
+                    <a
+                      href={`/api/events/${event.slug || event.id}/ics`}
+                      className="btn-secondary text-xs"
+                    >
+                      <Calendar className="w-3.5 h-3.5" />
+                      Calendar
+                    </a>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={closePaymentModal}
+                  className="btn-secondary text-xs w-full justify-center"
+                >
+                  Buy Another Pass
+                </button>
+              </div>
+            ) : status === "awaiting_pin" ? (
+              <div className="text-center space-y-4 py-1">
+                <div className="mpesa-pulse-ring mx-auto" />
+                <h3 className="text-xl font-extrabold" style={{ fontFamily: "Syne" }}>
+                  Processing — please check your phone to authorize
+                </h3>
+                <p className="text-sm text-[var(--mute)]">
+                  Confirm the prompt on <b className="text-[var(--ink)]">{phone}</b> for{" "}
+                  <b className="text-[var(--b)]">{formatKES(totals.buyerTotalKes)}</b>.
+                </p>
+
+                {showStkHelp && (
+                  <div className="p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-left text-xs space-y-1.5">
+                    <div className="font-bold text-[var(--ink)] flex items-center gap-1.5">
+                      <Smartphone className="w-3.5 h-3.5 text-[var(--a)]" />
+                      Didn’t see the M-Pesa popup?
+                    </div>
+                    <ul className="text-[var(--mute)] space-y-1 pl-4 m-0">
+                      <li>Keep your screen unlocked for 10 seconds on your Safaricom SIM.</li>
+                      <li>On dual-SIM phones, open <b>SIM Toolkit → M-Pesa</b> if prompted.</li>
+                      <li>If you already received the M-Pesa SMS, tap Verify below.</li>
+                    </ul>
+                    {directTillOption}
+                  </div>
+                )}
+
+                {errMsg && <p className="text-xs text-[var(--a)]">{errMsg}</p>}
+                {canManualVerify && (
+                  <button
+                    type="button"
+                    onClick={handleManualVerify}
+                    disabled={verifyingManual}
+                    className="btn-secondary text-xs w-full justify-center"
+                  >
+                    {verifyingManual
+                      ? "Checking Safaricom…"
+                      : "Already paid? Verify M-Pesa Status"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={closePaymentModal}
+                  className="text-xs underline text-[var(--mute)] bg-transparent border-0 cursor-pointer"
+                >
+                  Cancel &amp; change phone number
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handlePay} className="space-y-4">
+                <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/40 text-red-600 dark:text-red-300 text-xs font-semibold">
+                  {errMsg || "We apologize, we were unable to process your payment. Try again."}
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--mute)] mb-1">
+                    Phone
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    inputMode="tel"
+                    autoComplete="tel"
+                    placeholder="Phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="btn-gradient w-full text-sm py-3.5 justify-center"
+                >
+                  Retry Again • {formatKES(totals.buyerTotalKes)}
+                </button>
+                <div className="flex flex-wrap gap-2 justify-between">
+                  {checkoutId && (
+                    <button
+                      type="button"
+                      onClick={handleManualVerify}
+                      disabled={verifyingManual}
+                      className="btn-secondary text-xs flex-1 justify-center"
+                    >
+                      {verifyingManual ? "Checking Safaricom…" : "Verify M-Pesa Status"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={closePaymentModal}
+                    className="btn-secondary text-xs flex-1 justify-center"
+                  >
+                    Edit Order
+                  </button>
+                </div>
+                <div className="p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--line)] text-left text-xs">
+                  {directTillOption}
+                </div>
+              </form>
+            )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Sticky Mobile Checkout Bar */}

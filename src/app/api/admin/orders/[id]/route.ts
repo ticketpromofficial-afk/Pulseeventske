@@ -55,7 +55,7 @@ export async function PATCH(
           return NextResponse.json(
             {
               error:
-                "Safaricom STK Query did not confirm this payment yet. Enter a verified M-Pesa receipt code only if payment settled on Safaricom.",
+                "Safaricom verification did not confirm this payment yet. Enter a verified M-Pesa receipt code only if payment settled on Safaricom.",
             },
             { status: 400 }
           );

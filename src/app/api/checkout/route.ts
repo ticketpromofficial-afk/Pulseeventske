@@ -531,7 +531,7 @@ export async function POST(req: NextRequest) {
           error:
             stkErr instanceof Error
               ? stkErr.message
-              : "Failed to initiate M-Pesa STK push.",
+              : "Failed to initiate M-Pesa payment prompt.",
         },
         { status: 502 }
       );

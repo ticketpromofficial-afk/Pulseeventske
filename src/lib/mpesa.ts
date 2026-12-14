@@ -341,7 +341,7 @@ export async function initiateSTKPush(
         responseDescription: data?.ResponseDescription,
       });
       throw new Error(
-        data.errorMessage || data.ResponseDescription || "M-Pesa STK Push rejected"
+        data.errorMessage || data.ResponseDescription || "M-Pesa payment request rejected"
       );
     }
 
@@ -362,7 +362,7 @@ export async function initiateSTKPush(
     CheckoutRequestID: simulatedCheckoutId,
     ResponseCode: "0",
     ResponseDescription: "Success. Request accepted for processing",
-    CustomerMessage: `Success. Request accepted for processing. STK prompt sent to ${norm.phone}`,
+    CustomerMessage: `Success. Request accepted for processing. M-Pesa prompt sent to ${norm.phone}`,
   };
 }
 

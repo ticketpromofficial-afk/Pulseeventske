@@ -265,4 +265,40 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
     expect(css).toContain("content-visibility: auto");
     expect(css).toContain("translate3d(-50%, 0, 0)");
   });
+
+  test("removes STK Push wording from search metadata and UI, and renders checkout payment processing inside a centered modal", () => {
+    const layoutSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/layout.tsx"),
+      "utf8"
+    );
+    const dashboardSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/(site)/dashboard/page.tsx"),
+      "utf8"
+    );
+    const myTicketsSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/(site)/my-tickets/page.tsx"),
+      "utf8"
+    );
+    const aiSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/lib/ai.ts"),
+      "utf8"
+    );
+    const checkoutSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/events/EventCheckoutClient.tsx"),
+      "utf8"
+    );
+
+    expect(layoutSrc).not.toMatch(/STK\s*Push/i);
+    expect(dashboardSrc).not.toMatch(/STK\s*Push/i);
+    expect(myTicketsSrc).not.toMatch(/Sending\s*STK/i);
+    expect(aiSrc).not.toMatch(/STK\s*Push/i);
+    expect(checkoutSrc).toContain("showPaymentModal");
+    expect(checkoutSrc).toContain('role="dialog"');
+    expect(checkoutSrc).toContain('aria-modal="true"');
+    expect(checkoutSrc).toContain("fixed inset-0 z-50");
+    expect(checkoutSrc).toContain("closePaymentModal");
+    expect(checkoutSrc).toContain("max-h-[90dvh]");
+    expect(checkoutSrc).toContain('aria-label="Close payment window"');
+    expect(checkoutSrc).toContain('ev.key === "Escape"');
+  });
 });

@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     template: "%s | TicketProm",
   },
   description:
-    "Book concerts, festivals, tech summits & nightlife in Kenya. Pay via M-Pesa STK Push and receive instant QR passes by SMS & Email.",
+    "Book concerts, festivals, comedy nights & conferences in Kenya. Pay easily with M-Pesa and receive instant QR passes by SMS & Email.",
   keywords: [
     "Kenya events",
     "Nairobi concerts",
