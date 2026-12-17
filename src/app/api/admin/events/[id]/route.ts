@@ -34,6 +34,21 @@ export async function PATCH(
   }
 
   const body = await req.json();
+  const allowedStatuses = [
+    "draft",
+    "pending_review",
+    "published",
+    "paused",
+    "cancelled",
+  ];
+  if (
+    isAdmin &&
+    body.status !== undefined &&
+    !allowedStatuses.includes(body.status)
+  ) {
+    return NextResponse.json({ error: "Invalid event status" }, { status: 400 });
+  }
+
   const updateFields: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
   };

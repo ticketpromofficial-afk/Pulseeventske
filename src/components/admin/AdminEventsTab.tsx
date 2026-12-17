@@ -38,7 +38,7 @@ export interface AdminEvent {
   ends_at?: string | null;
   poster_url?: string | null;
   theme_hue?: number | null;
-  status: "draft" | "pending_review" | "published" | "cancelled";
+  status: "draft" | "pending_review" | "published" | "paused" | "cancelled";
   promo_level: number;
   featured_override?: boolean;
   organizer_verified?: boolean;
@@ -283,14 +283,21 @@ export default function AdminEventsTab({
   };
 
   const quickStatus = async (id: string, status: AdminEvent["status"]) => {
-    const res = await fetch(`/api/admin/events/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/admin/events/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data.error || `Failed to mark event as ${status}.`);
+        return;
+      }
       notify(`Event marked as ${status}.`);
       await onRefresh();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Network error updating event.");
     }
   };
 
@@ -309,7 +316,7 @@ export default function AdminEventsTab({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          {["all", "pending_review", "published", "draft", "cancelled"].map((st) => (
+          {["all", "pending_review", "published", "paused", "draft", "cancelled"].map((st) => (
             <button
               key={st}
               type="button"
@@ -361,6 +368,8 @@ export default function AdminEventsTab({
                         ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
                         : ev.status === "pending_review"
                         ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                        : ev.status === "paused"
+                        ? "bg-orange-500/20 text-orange-300 border border-orange-500/40"
                         : ev.status === "cancelled"
                         ? "bg-red-500/20 text-red-300 border border-red-500/40"
                         : "bg-white/10 text-[var(--mute)] border border-[var(--line)]"
@@ -396,6 +405,15 @@ export default function AdminEventsTab({
                     ✓ Approve
                   </button>
                 )}
+                {ev.status !== "published" && ev.status !== "pending_review" && (
+                  <button
+                    type="button"
+                    onClick={() => quickStatus(ev.id, "published")}
+                    className="kenya-flag-btn !min-h-0 !py-1.5 !px-3 !text-xs"
+                  >
+                    Republish
+                  </button>
+                )}
                 {ev.status === "published" && (
                   <Link
                     href={`/events/${ev.slug || ev.id}`}
@@ -419,6 +437,24 @@ export default function AdminEventsTab({
                 >
                   Duplicate
                 </button>
+                {ev.status === "published" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => quickStatus(ev.id, "draft")}
+                      className="btn ghost text-xs !min-h-0 !py-1.5 !px-3"
+                    >
+                      Hide
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickStatus(ev.id, "paused")}
+                      className="btn ghost text-xs !min-h-0 !py-1.5 !px-3"
+                    >
+                      Pause
+                    </button>
+                  </>
+                )}
                 {ev.status !== "cancelled" && (
                   <button
                     type="button"
@@ -563,6 +599,7 @@ export default function AdminEventsTab({
                   }
                 >
                   <option value="published">Published</option>
+                  <option value="paused">Paused</option>
                   <option value="pending_review">Pending Review</option>
                   <option value="draft">Draft</option>
                   <option value="cancelled">Cancelled</option>

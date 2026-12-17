@@ -8,6 +8,8 @@ describe("Phases 2-4: Real Events Authoring, Storage, Multi-Tier Expiry & Readin
     vi.doUnmock("@/lib/supabase/admin");
     vi.doUnmock("@/lib/auth");
     vi.doUnmock("@/lib/mpesa");
+    vi.doUnmock("@/lib/waitlist");
+    vi.doUnmock("@/lib/notifications");
   });
 
   test("buildEventSlug normalizes custom slugs and generates unique suffixes when requested", () => {
@@ -76,6 +78,89 @@ describe("Phases 2-4: Real Events Authoring, Storage, Multi-Tier Expiry & Readin
     });
     const res = await POST(req);
     expect(res.status).toBe(409);
+  });
+
+  test("PATCH /api/admin/events/[id] allows admins to republish cancelled events", async () => {
+    vi.resetModules();
+    const existing = {
+      id: "sol-fest",
+      organizer_id: null,
+      status: "cancelled",
+      event_config: {},
+      title: "Sol Fest Nairobi 2026",
+      slug: "sol-fest-nairobi-2026",
+    };
+
+    vi.doMock("@/lib/auth", () => ({
+      requireRole: async () => ({
+        auth: {
+          user: { id: "admin-1", email: "admin@ticketprom.co.ke" },
+          profile: { role: "admin" },
+        },
+      }),
+      logAudit: async () => {},
+    }));
+    vi.doMock("@/lib/waitlist", () => ({
+      dispatchWaitlistAlerts: async () => ({ notifiedCount: 0, checkedEvents: 0 }),
+    }));
+    vi.doMock("@/lib/notifications", () => ({
+      sendEventStatusEmail: async () => ({ sent: true }),
+    }));
+    vi.doMock("@/lib/supabase/admin", () => ({
+      supabaseAdmin: {
+        from: (table: string) => {
+          if (table === "events") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: existing, error: null }),
+                }),
+              }),
+              update: (fields: Record<string, unknown>) => ({
+                eq: () => ({
+                  select: () => ({
+                    single: async () => ({
+                      data: { ...existing, ...fields },
+                      error: null,
+                    }),
+                  }),
+                }),
+              }),
+            };
+          }
+          return {
+            select: () => ({
+              eq: async () => ({ data: [], error: null }),
+            }),
+          };
+        },
+      },
+    }));
+
+    const { PATCH } = await import("@/app/api/admin/events/[id]/route");
+    const req = new NextRequest("http://localhost:3000/api/admin/events/sol-fest", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "published" }),
+    });
+    const res = await PATCH(req, {
+      params: Promise.resolve({ id: "sol-fest" }),
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).event.status).toBe("published");
+
+    const invalidReq = new NextRequest(
+      "http://localhost:3000/api/admin/events/sol-fest",
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "unlisted" }),
+      }
+    );
+    const invalidRes = await PATCH(invalidReq, {
+      params: Promise.resolve({ id: "sol-fest" }),
+    });
+    expect(invalidRes.status).toBe(400);
   });
 
   test("PATCH /api/admin/orders/[id] action=expire releases multi-tier order_items reservations", async () => {
