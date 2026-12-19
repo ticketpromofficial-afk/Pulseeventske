@@ -113,6 +113,29 @@ describe("Email Confirmations & AI Platform Capabilities", () => {
     );
   });
 
+  test("strips literal wrapping quotes from the configured Resend sender", async () => {
+    process.env.EMAIL_FROM = '"TicketProm <support@ticketprom.co.ke>"';
+    const { getEmailConfigDiagnostics, sendTransactionalEmail } = await import(
+      "../src/lib/notifications"
+    );
+
+    expect(getEmailConfigDiagnostics().fromEmail).toBe(
+      "TicketProm <support@ticketprom.co.ke>"
+    );
+
+    await sendTransactionalEmail({
+      to: "buyer@example.com",
+      subject: "Sender configuration test",
+      html: "<p>Test</p>",
+    });
+
+    expect(sendEmailSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: "TicketProm <support@ticketprom.co.ke>",
+      })
+    );
+  });
+
   test("organizer welcome, event status, recovery & sponsorship emails dispatch cleanly via Resend", async () => {
     const {
       sendOrganizerWelcomeEmail,

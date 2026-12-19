@@ -83,11 +83,30 @@ function extractEmailDomain(fromValue: string): string {
   return rawAddress.slice(atIdx + 1).trim().toLowerCase();
 }
 
+function normalizeFromEmail(
+  value: string | undefined,
+  fallback: string
+): string {
+  const trimmed = value?.trim();
+  if (!trimmed) return fallback;
+
+  const first = trimmed[0];
+  const last = trimmed[trimmed.length - 1];
+  const normalized =
+    (first === '"' && last === '"') || (first === "'" && last === "'")
+      ? trimmed.slice(1, -1).trim()
+      : trimmed;
+  return normalized || fallback;
+}
+
 export function getEmailConfigDiagnostics(): EmailConfigDiagnostics {
-  const fromEmail =
+  const configuredFrom =
     process.env.EMAIL_FROM?.trim() ||
-    process.env.RESEND_FROM_EMAIL?.trim() ||
-    "TicketProm <tickets@ticketprom.co.ke>";
+    process.env.RESEND_FROM_EMAIL?.trim();
+  const fromEmail = normalizeFromEmail(
+    configuredFrom,
+    "TicketProm <tickets@ticketprom.co.ke>"
+  );
   const senderDomain = extractEmailDomain(fromEmail);
   const isFreeWebmailSender = FREE_WEBMAIL_DOMAINS.has(senderDomain);
   const resendConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
