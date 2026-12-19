@@ -27,6 +27,10 @@ import {
 import { EVENT_CATEGORIES, KENYAN_COUNTIES } from "@/lib/events-data";
 import { formatKES, formatDate } from "@/lib/format";
 import { validatePersonName, validatePhone } from "@/lib/form-validation";
+import {
+  fromKenyanDateTimeLocal,
+  toKenyanDateTimeLocal,
+} from "@/lib/sanitize";
 
 interface DashboardTier {
   id?: string;
@@ -388,8 +392,8 @@ function OrganizerDashboardContent() {
           title: newTitle,
           cat: newCat,
           county: newCounty,
-          date: newDate ? new Date(newDate).toISOString() : undefined,
-          endsAt: newEndsAt ? new Date(newEndsAt).toISOString() : undefined,
+          date: newDate ? fromKenyanDateTimeLocal(newDate) : undefined,
+          endsAt: newEndsAt ? fromKenyanDateTimeLocal(newEndsAt) : undefined,
           venue: newVenue,
           tiers: newTiers.map((t) => ({
             name: t.name.trim() || "Regular",
@@ -439,6 +443,7 @@ function OrganizerDashboardContent() {
     setActionMsg("");
     setEditingEvent({
       ...ev,
+      starts_at: toKenyanDateTimeLocal(ev.starts_at),
       fee_mode: ev.fee_mode === "absorb" ? "absorb" : "pass_to_buyer",
       promo_video_url:
         ev.promo_video_url || ev.event_config?.promoVideoUrl || "",
@@ -560,7 +565,7 @@ function OrganizerDashboardContent() {
           background_video_url: editingEvent.background_video_url || null,
           stream_url: editingEvent.stream_url || null,
           gate_instructions: editingEvent.gate_instructions || null,
-          starts_at: editingEvent.starts_at,
+          starts_at: fromKenyanDateTimeLocal(editingEvent.starts_at),
           tiers: editTiers,
           deleteTierIds,
         }),
@@ -2425,7 +2430,7 @@ function OrganizerDashboardContent() {
                           type="datetime-local"
                           value={
                             tier.sales_end
-                              ? new Date(tier.sales_end).toISOString().slice(0, 16)
+                              ? toKenyanDateTimeLocal(tier.sales_end)
                               : ""
                           }
                           onChange={(e) => {
@@ -2433,7 +2438,7 @@ function OrganizerDashboardContent() {
                             next[idx] = {
                               ...tier,
                               sales_end: e.target.value
-                                ? new Date(e.target.value).toISOString()
+                                ? fromKenyanDateTimeLocal(e.target.value)
                                 : null,
                             };
                             setEditTiers(next);

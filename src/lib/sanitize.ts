@@ -47,3 +47,17 @@ export function formatKenyanDateTime(iso: string | Date): string {
     }) + " EAT"
   );
 }
+
+export function toKenyanDateTimeLocal(iso: string | Date): string {
+  const date = typeof iso === "string" ? new Date(iso) : iso;
+  return new Date(date.getTime() + 3 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 16);
+}
+
+export function fromKenyanDateTimeLocal(value: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
+    throw new RangeError("Invalid Nairobi date-time-local value");
+  }
+  return new Date(`${value}:00+03:00`).toISOString();
+}

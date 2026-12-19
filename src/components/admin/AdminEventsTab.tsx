@@ -5,6 +5,10 @@ import Link from "next/link";
 import { EVENT_CATEGORIES } from "@/lib/events-data";
 import { formatKES } from "@/lib/format";
 import { uploadEventMedia } from "@/lib/media-upload";
+import {
+  fromKenyanDateTimeLocal,
+  toKenyanDateTimeLocal,
+} from "@/lib/sanitize";
 
 export interface AdminTier {
   id?: string;
@@ -61,7 +65,7 @@ const EMPTY_EVENT = (): Partial<AdminEvent> & { tiers: AdminTier[] } => ({
   category: "Music",
   venue: "",
   county: "Nairobi",
-  starts_at: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16),
+  starts_at: toKenyanDateTimeLocal(new Date(Date.now() + 7 * 86400000)),
   ends_at: "",
   description: "",
   poster_url: "",
@@ -185,8 +189,8 @@ export default function AdminEventsTab({
       promo_video_url: ev.promo_video_url || ev.event_config?.promoVideoUrl || "",
       background_video_url:
         ev.background_video_url || ev.event_config?.backgroundVideoUrl || "",
-      starts_at: ev.starts_at ? new Date(ev.starts_at).toISOString().slice(0, 16) : "",
-      ends_at: ev.ends_at ? new Date(ev.ends_at).toISOString().slice(0, 16) : "",
+      starts_at: toKenyanDateTimeLocal(ev.starts_at),
+      ends_at: ev.ends_at ? toKenyanDateTimeLocal(ev.ends_at) : "",
       tiers:
         ev.ticket_tiers && ev.ticket_tiers.length > 0
           ? ev.ticket_tiers.map((t) => ({ ...t, perks: t.perks || [] }))
@@ -209,7 +213,7 @@ export default function AdminEventsTab({
       promo_video_url: ev.promo_video_url || ev.event_config?.promoVideoUrl || "",
       background_video_url:
         ev.background_video_url || ev.event_config?.backgroundVideoUrl || "",
-      starts_at: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16),
+      starts_at: toKenyanDateTimeLocal(new Date(Date.now() + 7 * 86400000)),
       ends_at: "",
       tiers:
         ev.ticket_tiers && ev.ticket_tiers.length > 0
@@ -257,8 +261,12 @@ export default function AdminEventsTab({
     try {
       const payload = {
         ...editing,
-        starts_at: editing.starts_at ? new Date(editing.starts_at).toISOString() : new Date().toISOString(),
-        ends_at: editing.ends_at ? new Date(editing.ends_at).toISOString() : null,
+        starts_at: editing.starts_at
+          ? fromKenyanDateTimeLocal(editing.starts_at)
+          : new Date().toISOString(),
+        ends_at: editing.ends_at
+          ? fromKenyanDateTimeLocal(editing.ends_at)
+          : null,
         deleteTierIds,
       };
       const isNew = !editing.id;
@@ -1006,12 +1014,18 @@ export default function AdminEventsTab({
                       <label className="block text-[10px] text-[var(--mute)] mb-1">Early-Bird Ends</label>
                       <input
                         type="datetime-local"
-                        value={tier.sales_end ? new Date(tier.sales_end).toISOString().slice(0, 16) : ""}
+                        value={
+                          tier.sales_end
+                            ? toKenyanDateTimeLocal(tier.sales_end)
+                            : ""
+                        }
                         onChange={(e) => {
                           const next = [...editing.tiers];
                           next[idx] = {
                             ...tier,
-                            sales_end: e.target.value ? new Date(e.target.value).toISOString() : null,
+                            sales_end: e.target.value
+                              ? fromKenyanDateTimeLocal(e.target.value)
+                              : null,
                           };
                           setEditing({ ...editing, tiers: next });
                         }}

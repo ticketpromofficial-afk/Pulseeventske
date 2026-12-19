@@ -1,4 +1,9 @@
-import { sanitizeUrl, formatKenyanDateTime } from "../src/lib/sanitize";
+import {
+  sanitizeUrl,
+  formatKenyanDateTime,
+  fromKenyanDateTimeLocal,
+  toKenyanDateTimeLocal,
+} from "../src/lib/sanitize";
 import { checkRateLimit } from "../src/lib/rate-limit";
 import { matchesDateWindow, KENYAN_COUNTIES } from "../src/lib/events-data";
 
@@ -27,6 +32,13 @@ describe("Security & Kenyan Market Helpers", () => {
     const out = formatKenyanDateTime("2026-12-26T14:00:00+03:00");
     expect(out).toContain("EAT");
     expect(out).toContain("2026");
+  });
+
+  test("datetime-local values round-trip in Nairobi time without shifting", () => {
+    const iso = fromKenyanDateTimeLocal("2026-12-17T16:00");
+    expect(iso).toBe("2026-12-17T13:00:00.000Z");
+    expect(toKenyanDateTimeLocal(iso)).toBe("2026-12-17T16:00");
+    expect(formatKenyanDateTime(iso)).toContain("4:00");
   });
 
   test("KENYAN_COUNTIES and matchesDateWindow work cleanly", () => {
