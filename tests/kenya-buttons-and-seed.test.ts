@@ -4,6 +4,7 @@ import path from "path";
 import { NextRequest } from "next/server";
 import { DEFAULT_PARTNERS } from "../src/lib/cms";
 import { KENYA_30_EVENTS, LEGACY_DEMO_SLUGS } from "../src/lib/kenya-30-events";
+import { mapDbEvent } from "../src/lib/events-data";
 
 describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
   test("DEFAULT_PARTNERS includes 16 active brand sponsors with genuine logo assets on disk", () => {
@@ -43,8 +44,8 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
     }
   });
 
-  test("KENYA_30_EVENTS defines Sol Fest + 20 real Dec 15–Jan 5 Kenyan events with posters and zero was discounts", () => {
-    expect(KENYA_30_EVENTS).toHaveLength(21);
+  test("KENYA_30_EVENTS defines 30 dated events through February with posters and organizer registration links", () => {
+    expect(KENYA_30_EVENTS).toHaveLength(30);
     const slugs = new Set<string>();
     const ids = new Set<string>();
 
@@ -59,19 +60,46 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
 
       const startTime = new Date(ev.starts_at).getTime();
       expect(startTime).toBeGreaterThanOrEqual(new Date("2026-12-15T00:00:00+03:00").getTime());
-      expect(startTime).toBeLessThanOrEqual(new Date("2027-01-05T23:59:59+03:00").getTime());
+      expect(startTime).toBeLessThanOrEqual(new Date("2027-02-28T23:59:59+03:00").getTime());
 
       expect(ev.poster_url).toMatch(/^\/posters\/.+/);
       const posterDiskPath = path.resolve(process.cwd(), "public", ev.poster_url.replace(/^\//, ""));
       expect(fs.existsSync(posterDiskPath)).toBe(true);
 
-      expect(ev.tiers.length).toBeGreaterThanOrEqual(1);
+      if (ev.external_registration_url) {
+        expect(ev.external_registration_url).toMatch(/^https:\/\//);
+        expect(ev.tiers).toHaveLength(0);
+      } else {
+        expect(ev.tiers.length).toBeGreaterThanOrEqual(1);
+      }
       for (const t of ev.tiers) {
         expect(t.capacity).toBeGreaterThan(0);
         expect(t.price_kes).toBeGreaterThanOrEqual(0);
         expect(t.compare_at_price_kes).toBeNull();
       }
     }
+  });
+
+  test("external event listings map to the organizer URL without creating TicketProm ticket tiers", () => {
+    const seed = KENYA_30_EVENTS.find((event) => event.external_registration_url);
+    expect(seed).toBeDefined();
+    if (!seed) throw new Error("Expected an externally registered event.");
+    const mapped = mapDbEvent({
+      id: seed.id,
+      slug: seed.slug,
+      title: seed.title,
+      category: seed.category,
+      venue: seed.venue,
+      starts_at: seed.starts_at,
+      poster_url: seed.poster_url,
+      event_config: {
+        externalRegistrationUrl: seed.external_registration_url,
+      },
+      ticket_tiers: [],
+    });
+
+    expect(mapped.externalRegistrationUrl).toBe(seed.external_registration_url);
+    expect(mapped.tiers).toHaveLength(0);
   });
 
   test("POST /api/admin/seed-events enforces admin RBAC", async () => {

@@ -43,6 +43,7 @@ describe("Email Confirmations & AI Platform Capabilities", () => {
     delete process.env.SMTP_HOST;
     delete process.env.SMTP_USER;
     delete process.env.SMTP_PASS;
+    delete process.env.RESEND_FROM_EMAIL;
     process.env.TICKET_SIGNING_SECRET = "test-signing-secret-32-characters-long";
     process.env.RESEND_API_KEY = "re_test_dummy_key_123";
     process.env.EMAIL_FROM = "TicketProm <tickets@ticketprom.co.ke>";
@@ -88,6 +89,28 @@ describe("Email Confirmations & AI Platform Capabilities", () => {
     expect(callArg.attachments).toHaveLength(1);
     expect(callArg.attachments[0].contentId).toBe("qr-pass-0");
     expect(callArg.attachments[0].filename).toBe("TKT-EMAIL001.png");
+  });
+
+  test("supports the documented RESEND_FROM_EMAIL sender setting", async () => {
+    delete process.env.EMAIL_FROM;
+    process.env.RESEND_FROM_EMAIL = "TicketProm <mail@ticketprom.co.ke>";
+    const { getEmailConfigDiagnostics, sendTransactionalEmail } = await import(
+      "../src/lib/notifications"
+    );
+
+    expect(getEmailConfigDiagnostics().fromEmail).toBe(
+      "TicketProm <mail@ticketprom.co.ke>"
+    );
+
+    await sendTransactionalEmail({
+      to: "buyer@example.com",
+      subject: "Sender configuration test",
+      html: "<p>Test</p>",
+    });
+
+    expect(sendEmailSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ from: "TicketProm <mail@ticketprom.co.ke>" })
+    );
   });
 
   test("organizer welcome, event status, recovery & sponsorship emails dispatch cleanly via Resend", async () => {

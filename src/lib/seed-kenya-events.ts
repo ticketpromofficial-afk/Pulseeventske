@@ -56,6 +56,9 @@ export async function seedKenya30Events(): Promise<{
       gate_instructions: ev.gate_instructions,
       highlights: ev.highlights,
       faqs: ev.faqs,
+      ...(ev.external_registration_url
+        ? { event_config: { externalRegistrationUrl: ev.external_registration_url } }
+        : {}),
     };
 
     const { data: existingBySlug } = await supabaseAdmin
@@ -84,6 +87,7 @@ export async function seedKenya30Events(): Promise<{
     }
 
     seededEventsCount += 1;
+    if (ev.tiers.length === 0) continue;
 
     const { data: existingTiers } = await supabaseAdmin
       .from("ticket_tiers")

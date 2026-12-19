@@ -58,6 +58,7 @@ export default function EventCard({ event, savedIds, onToggleSave }: EventCardPr
       ? tiers.reduce((best, t) => (t.p < best.p ? t : best), tiers[0])
       : null;
   const minPrice = minTier ? minTier.p : 0;
+  const isExternalRegistration = Boolean(event.externalRegistrationUrl);
   const totalRemaining = tiers.reduce((s, t) => s + Math.max(0, t.l || 0), 0);
   const totalCapacity = tiers.reduce((s, t) => s + Math.max(0, t.capacity || 0), 0);
   const totalSold = tiers.reduce((s, t) => s + Math.max(0, t.sold || 0), 0);
@@ -70,7 +71,9 @@ export default function EventCard({ event, savedIds, onToggleSave }: EventCardPr
     (t) => (t.groupDiscountMinQty || 0) >= 2 && (t.groupDiscountPct || 0) > 0
   );
 
-  const urgencyTag = overallUrgency.isSoldOut
+  const urgencyTag = isExternalRegistration
+    ? null
+    : overallUrgency.isSoldOut
     ? "Waitlist Open"
     : overallUrgency.isLowStock
     ? `Only ${overallUrgency.remaining} left`
@@ -201,7 +204,11 @@ export default function EventCard({ event, savedIds, onToggleSave }: EventCardPr
           </div>
           <div className="text-right">
             <span className="text-sm font-extrabold text-[var(--ink)] whitespace-nowrap">
-              {minPrice > 0 ? `From ${formatKES(minPrice)}` : "Free"}
+              {isExternalRegistration
+                ? "External registration"
+                : minPrice > 0
+                ? `From ${formatKES(minPrice)}`
+                : "Free"}
             </span>
           </div>
         </div>
@@ -210,7 +217,13 @@ export default function EventCard({ event, savedIds, onToggleSave }: EventCardPr
           href={`/events/${event.slug || event.id}`}
           className="btn-primary text-xs mt-2 w-full justify-center"
         >
-          <span>{overallUrgency.isSoldOut ? "Join Waitlist" : "Get Tickets"}</span>
+          <span>
+            {isExternalRegistration
+              ? "Register"
+              : overallUrgency.isSoldOut
+              ? "Join Waitlist"
+              : "Get Tickets"}
+          </span>
           <ArrowUpRight className="w-3.5 h-3.5" />
         </Link>
       </div>

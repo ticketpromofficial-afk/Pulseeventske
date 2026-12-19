@@ -61,7 +61,7 @@ Set all required production values in `.env`:
 - `CRON_SECRET` (`openssl rand -hex 24`)
 - `MPESA_ENV=production` + your live Safaricom Daraja `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_URL=https://ticketprom.co.ke/api/mpesa/callback`, `MPESA_CALLBACK_SECRET`
 - `AFRICASTALKING_API_KEY`, `AFRICASTALKING_USERNAME`, `AFRICASTALKING_SENDER_ID`
-- `EMAIL_FROM` + either `RESEND_API_KEY` or `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` (transactional email passes)
+- `EMAIL_FROM` (or `RESEND_FROM_EMAIL`) + either `RESEND_API_KEY` or `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` (transactional email passes)
 - `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_FULL_NAME`
 - `ADMIN_ACCESS_KEY` (secret key used at `/admin/access` and admin account creation)
 - `SUPABASE_DB_URL` (optional, for automated daily `pg_dump` backups via `scripts/backup-db.sh`)

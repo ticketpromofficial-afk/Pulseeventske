@@ -85,7 +85,9 @@ function extractEmailDomain(fromValue: string): string {
 
 export function getEmailConfigDiagnostics(): EmailConfigDiagnostics {
   const fromEmail =
-    process.env.EMAIL_FROM?.trim() || "TicketProm <tickets@ticketprom.co.ke>";
+    process.env.EMAIL_FROM?.trim() ||
+    process.env.RESEND_FROM_EMAIL?.trim() ||
+    "TicketProm <tickets@ticketprom.co.ke>";
   const senderDomain = extractEmailDomain(fromEmail);
   const isFreeWebmailSender = FREE_WEBMAIL_DOMAINS.has(senderDomain);
   const resendConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
