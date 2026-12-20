@@ -8,14 +8,17 @@ import {
   buildEventSlug,
   EVENT_CATEGORIES,
   FALLBACK_SEED_EVENTS,
+  filterEndedEvents,
   getPublishedEvents,
   mapDbEvent,
   matchesDateWindow,
   type DateWindow,
   type PublicEvent,
 } from "@/lib/events-data";
+import { LEGACY_DEMO_SLUGS } from "@/lib/verified-kenya-events";
 
 export const dynamic = "force-dynamic";
+const legacyDemoSlugs = new Set(LEGACY_DEMO_SLUGS);
 
 declare global {
   var __pulseMemoryEvents: PublicEvent[] | undefined;
@@ -49,7 +52,12 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const memoryEvents = globalThis.__pulseMemoryEvents || FALLBACK_SEED_EVENTS;
+    const memoryEvents = filterEndedEvents(
+      (globalThis.__pulseMemoryEvents || FALLBACK_SEED_EVENTS).filter(
+        (event) =>
+          !event.id.startsWith("e1000001-") && !legacyDemoSlugs.has(event.slug)
+      )
+    );
     return NextResponse.json({
       success: true,
       source: "memory_seed",

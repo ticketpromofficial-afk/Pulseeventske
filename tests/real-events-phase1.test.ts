@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { isEventEnded } from "@/lib/events-data";
+import { filterEndedEvents, isEventEnded } from "@/lib/events-data";
 
 describe("Phase 1: Live Event Catalog Integrity & Past-Event Filtering", () => {
   afterEach(() => {
@@ -40,6 +40,17 @@ describe("Phase 1: Live Event Catalog Integrity & Past-Event Filtering", () => {
     expect(
       isEventEnded({ startsAt: "2026-12-05T22:00:00+03:00", endsAt: null }, now)
     ).toBe(true);
+  });
+
+  test("filterEndedEvents consistently hides ended events unless history is requested", () => {
+    const now = new Date("2026-12-21T12:00:00+03:00").getTime();
+    const events = [
+      { id: "past", startsAt: "2026-12-20T10:00:00+03:00", endsAt: null },
+      { id: "current", startsAt: "2026-12-21T10:00:00+03:00", endsAt: "2026-12-21T13:00:00+03:00" },
+    ];
+
+    expect(filterEndedEvents(events, false, now).map((event) => event.id)).toEqual(["current"]);
+    expect(filterEndedEvents(events, true, now)).toEqual(events);
   });
 
   test("getPublishedEvents returns empty array with source=supabase instead of fake seed fallback when Supabase has 0 events", async () => {

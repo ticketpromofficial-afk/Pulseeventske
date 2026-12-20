@@ -2,7 +2,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { formatDate, formatDateRange } from "@/lib/format";
 import { sanitizeUrl } from "@/lib/sanitize";
 import { getSiteCms } from "@/lib/cms";
-import { KENYA_30_EVENTS } from "@/lib/kenya-30-events";
+import { VERIFIED_KENYA_EVENTS } from "@/lib/verified-kenya-events";
 import type { FeeMode } from "@/lib/ticket-engine";
 
 export interface PublicTier {
@@ -26,6 +26,16 @@ export interface PublicTier {
   seatingZone?: string | null;
   groupDiscountMinQty?: number | null;
   groupDiscountPct?: number;
+}
+
+export function filterEndedEvents<
+  T extends { startsAt: string; endsAt?: string | null },
+>(
+  events: T[],
+  includePast = false,
+  nowMs = Date.now()
+): T[] {
+  return includePast ? events : events.filter((event) => !isEventEnded(event, nowMs));
 }
 
 export interface PublicEvent {
@@ -149,12 +159,12 @@ export function matchesDateWindow(startsAtIso: string, windowType: DateWindow): 
   return true;
 }
 
-export const FALLBACK_SEED_EVENTS: PublicEvent[] = KENYA_30_EVENTS.map((ev) => ({
+export const FALLBACK_SEED_EVENTS: PublicEvent[] = VERIFIED_KENYA_EVENTS.map((ev) => ({
   id: ev.id,
   slug: ev.slug,
   title: ev.title,
   cat: ev.category,
-  date: formatDateRange(ev.starts_at, ev.ends_at),
+  date: ev.ends_at ? formatDateRange(ev.starts_at, ev.ends_at) : formatDate(ev.starts_at),
   startsAt: ev.starts_at,
   endsAt: ev.ends_at,
   venue: ev.venue,
@@ -437,9 +447,7 @@ export async function getPublishedEvents(filters?: {
               recentBookingsCount: recentMap.get(r.id) || 0,
             })
           );
-          const visible = filters?.includePast
-            ? mapped
-            : mapped.filter((ev) => !isEventEnded(ev));
+          const visible = filterEndedEvents(mapped, filters?.includePast);
           return {
             events: visible,
             source: "supabase",
@@ -460,7 +468,7 @@ export async function getPublishedEvents(filters?: {
   }
 
   return {
-    events: FALLBACK_SEED_EVENTS.map((ev) => ({
+    events: filterEndedEvents(FALLBACK_SEED_EVENTS).map((ev) => ({
       ...ev,
       feeMode: ev.feeMode || "pass_to_buyer",
       serviceFeePct,

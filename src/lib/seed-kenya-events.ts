@@ -1,9 +1,9 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { KENYA_30_EVENTS, LEGACY_DEMO_SLUGS } from "@/lib/kenya-30-events";
+import { LEGACY_DEMO_SLUGS, VERIFIED_KENYA_EVENTS } from "@/lib/verified-kenya-events";
 import { DEFAULT_PARTNERS } from "@/lib/cms";
 
-export async function seedKenya30Events(): Promise<{
-  archivedDemoCount: number;
+export async function seedVerifiedKenyaEvents(): Promise<{
+  retiredDemoCount: number;
   seededEventsCount: number;
   insertedTiersCount: number;
   partnersUpdated: boolean;
@@ -12,30 +12,33 @@ export async function seedKenya30Events(): Promise<{
     throw new Error("Supabase service role not configured.");
   }
 
-  // 1. Archive legacy demo & replaced seed events cleanly without breaking foreign keys on test orders
-  const activeSlugs = new Set(KENYA_30_EVENTS.map((e) => e.slug));
+  // Retire only rows created by the synthetic seed catalog; preserve organizer drafts.
   const legacySet = new Set(LEGACY_DEMO_SLUGS);
-  const { data: allRows } = await supabaseAdmin
+  const { data: allRows, error: rowsError } = await supabaseAdmin
     .from("events")
     .select("id, slug, status");
+  if (rowsError) throw new Error(`Failed loading seeded events: ${rowsError.message}`);
 
-  let archivedDemoCount = 0;
+  let retiredDemoCount = 0;
   for (const row of allRows || []) {
     const isSeedOrLegacy =
       String(row.id).startsWith("e1000001-") || legacySet.has(String(row.slug || ""));
-    if (isSeedOrLegacy && !activeSlugs.has(String(row.slug || "")) && row.status !== "draft") {
-      await supabaseAdmin
+    if (isSeedOrLegacy && row.status !== "cancelled") {
+      const { error } = await supabaseAdmin
         .from("events")
-        .update({ status: "draft", updated_at: new Date().toISOString() })
+        .update({ status: "cancelled", updated_at: new Date().toISOString() })
         .eq("id", row.id);
-      archivedDemoCount += 1;
+      if (error) {
+        throw new Error(`Failed retiring seeded event "${row.slug}": ${error.message}`);
+      }
+      retiredDemoCount += 1;
     }
   }
 
   let seededEventsCount = 0;
   let insertedTiersCount = 0;
 
-  for (const ev of KENYA_30_EVENTS) {
+  for (const ev of VERIFIED_KENYA_EVENTS) {
     const baseFields = {
       slug: ev.slug,
       title: ev.title.slice(0, 80),
@@ -45,7 +48,7 @@ export async function seedKenya30Events(): Promise<{
       county: ev.county,
       starts_at: ev.starts_at,
       ends_at: ev.ends_at,
-      poster_url: ev.poster_url,
+      poster_url: ev.poster_url || null,
       theme_hue: ev.theme_hue,
       status: "published" as const,
       promo_level: ev.promo_level,
@@ -76,7 +79,7 @@ export async function seedKenya30Events(): Promise<{
           .single()
       : await supabaseAdmin
           .from("events")
-          .upsert({ id: ev.id, ...baseFields }, { onConflict: "id" })
+          .upsert(baseFields, { onConflict: "slug" })
           .select("id")
           .single();
 
@@ -168,7 +171,7 @@ export async function seedKenya30Events(): Promise<{
   }
 
   return {
-    archivedDemoCount,
+    retiredDemoCount,
     seededEventsCount,
     insertedTiersCount,
     partnersUpdated,

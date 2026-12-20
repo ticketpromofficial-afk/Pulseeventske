@@ -3,10 +3,10 @@ import fs from "fs";
 import path from "path";
 import { NextRequest } from "next/server";
 import { DEFAULT_PARTNERS } from "../src/lib/cms";
-import { KENYA_30_EVENTS, LEGACY_DEMO_SLUGS } from "../src/lib/kenya-30-events";
+import { VERIFIED_KENYA_EVENTS, LEGACY_DEMO_SLUGS } from "../src/lib/verified-kenya-events";
 import { mapDbEvent } from "../src/lib/events-data";
 
-describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
+describe("Kenyan Flag Buttons, Verified Kenya Events & 16 Sponsors", () => {
   test("DEFAULT_PARTNERS includes 16 active brand sponsors with genuine logo assets on disk", () => {
     expect(DEFAULT_PARTNERS).toHaveLength(16);
     const ids = DEFAULT_PARTNERS.map((p) => p.id);
@@ -44,12 +44,12 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
     }
   });
 
-  test("KENYA_30_EVENTS defines 30 dated events through February with posters and organizer registration links", () => {
-    expect(KENYA_30_EVENTS).toHaveLength(30);
+  test("verified listings have source links, unique IDs, and no fabricated TicketProm tiers", () => {
+    expect(VERIFIED_KENYA_EVENTS.length).toBeGreaterThanOrEqual(10);
     const slugs = new Set<string>();
     const ids = new Set<string>();
 
-    for (const ev of KENYA_30_EVENTS) {
+    for (const ev of VERIFIED_KENYA_EVENTS) {
       expect(ev.title.length).toBeGreaterThan(5);
       expect(ev.title.length).toBeLessThanOrEqual(80);
       expect(LEGACY_DEMO_SLUGS).not.toContain(ev.slug);
@@ -59,19 +59,11 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
       ids.add(ev.id);
 
       const startTime = new Date(ev.starts_at).getTime();
-      expect(startTime).toBeGreaterThanOrEqual(new Date("2026-12-15T00:00:00+03:00").getTime());
-      expect(startTime).toBeLessThanOrEqual(new Date("2027-02-28T23:59:59+03:00").getTime());
-
-      expect(ev.poster_url).toMatch(/^\/posters\/.+/);
-      const posterDiskPath = path.resolve(process.cwd(), "public", ev.poster_url.replace(/^\//, ""));
-      expect(fs.existsSync(posterDiskPath)).toBe(true);
-
-      if (ev.external_registration_url) {
-        expect(ev.external_registration_url).toMatch(/^https:\/\//);
-        expect(ev.tiers).toHaveLength(0);
-      } else {
-        expect(ev.tiers.length).toBeGreaterThanOrEqual(1);
-      }
+      expect(startTime).toBeGreaterThanOrEqual(new Date("2026-12-20T00:00:00+03:00").getTime());
+      expect(startTime).toBeLessThanOrEqual(new Date("2026-12-31T23:59:59+03:00").getTime());
+      expect(ev.external_registration_url).toMatch(/^https:\/\//);
+      expect(ev.tiers).toHaveLength(0);
+      expect(ev.organizer_verified).toBe(false);
       for (const t of ev.tiers) {
         expect(t.capacity).toBeGreaterThan(0);
         expect(t.price_kes).toBeGreaterThanOrEqual(0);
@@ -81,7 +73,7 @@ describe("Kenyan Flag Buttons, 30 Kenya Events & 16 Sponsors", () => {
   });
 
   test("external event listings map to the organizer URL without creating TicketProm ticket tiers", () => {
-    const seed = KENYA_30_EVENTS.find((event) => event.external_registration_url);
+    const seed = VERIFIED_KENYA_EVENTS.find((event) => event.external_registration_url);
     expect(seed).toBeDefined();
     if (!seed) throw new Error("Expected an externally registered event.");
     const mapped = mapDbEvent({

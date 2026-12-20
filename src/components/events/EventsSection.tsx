@@ -9,6 +9,7 @@ import EventCard, {
 import {
   EVENT_CATEGORIES,
   FALLBACK_SEED_EVENTS,
+  filterEndedEvents,
   KENYAN_COUNTIES,
   matchesDateWindow,
   type DateWindow,
@@ -54,7 +55,7 @@ export default function EventsSection({
       ? initialEvents ?? []
       : initialEvents && initialEvents.length > 0
       ? initialEvents
-      : FALLBACK_SEED_EVENTS
+      : filterEndedEvents(FALLBACK_SEED_EVENTS)
   );
   const [loading, setLoading] = useState(
     dataSource !== "supabase" && !(initialEvents && initialEvents.length > 0)

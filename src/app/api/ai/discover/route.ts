@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { discoverEventsWithAI, type DiscoverEventCandidate } from "@/lib/ai";
-import { FALLBACK_SEED_EVENTS, getPublishedEvents } from "@/lib/events-data";
+import {
+  FALLBACK_SEED_EVENTS,
+  filterEndedEvents,
+  getPublishedEvents,
+} from "@/lib/events-data";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +38,7 @@ export async function POST(req: NextRequest) {
 
     if (candidates.length === 0) {
       const { events } = await getPublishedEvents();
-      const sourceEvents = events.length > 0 ? events : FALLBACK_SEED_EVENTS;
+      const sourceEvents = events.length > 0 ? events : filterEndedEvents(FALLBACK_SEED_EVENTS);
       candidates = sourceEvents.map((e) => {
         const prices = (e.tiers || []).map((t) => Number(t.p || 0));
         const minPrice = prices.length > 0 ? Math.min(...prices) : 0;

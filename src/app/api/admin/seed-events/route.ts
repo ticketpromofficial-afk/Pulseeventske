@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRole, logAudit } from "@/lib/auth";
-import { seedKenya30Events } from "@/lib/seed-kenya-events";
+import { seedVerifiedKenyaEvents } from "@/lib/seed-kenya-events";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +9,7 @@ export async function POST(req: NextRequest) {
   if (guard.errorResponse) return guard.errorResponse;
 
   try {
-    const summary = await seedKenya30Events();
+    const summary = await seedVerifiedKenyaEvents();
     await logAudit({
       actorId: guard.auth.user.id,
       actorEmail: guard.auth.user.email,

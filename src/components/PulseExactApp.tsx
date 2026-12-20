@@ -18,6 +18,7 @@ import {
 } from "@/lib/form-validation";
 import {
   FALLBACK_SEED_EVENTS,
+  filterEndedEvents,
   EVENT_CATEGORIES,
   KENYAN_COUNTIES,
   matchesDateWindow,
@@ -396,7 +397,7 @@ export default function PulseExactApp({
         ? initialEvents ?? []
         : initialEvents && initialEvents.length > 0
         ? initialEvents
-        : FALLBACK_SEED_EVENTS;
+        : filterEndedEvents(FALLBACK_SEED_EVENTS);
 
     function syncEvents() {
       fetch("/api/events")
