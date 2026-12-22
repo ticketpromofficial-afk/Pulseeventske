@@ -80,10 +80,9 @@ export const LEGACY_DEMO_SLUGS = [
 ];
 
 const externalEvent = (
-  event: Omit<KenyaSeedEvent, "poster_url" | "promo_level" | "featured_override" | "event_format" | "fee_mode" | "organizer_verified" | "gate_instructions" | "highlights" | "faqs" | "tiers">
+  event: Omit<KenyaSeedEvent, "promo_level" | "featured_override" | "event_format" | "fee_mode" | "organizer_verified" | "gate_instructions" | "highlights" | "faqs" | "tiers">
 ): KenyaSeedEvent => ({
   ...event,
-  poster_url: "",
   promo_level: 0,
   featured_override: false,
   event_format: "in_person",
@@ -92,7 +91,70 @@ const externalEvent = (
   gate_instructions: "",
   highlights: [],
   faqs: [],
-  tiers: [],
+  tiers: (() => {
+    const tier = (
+      name: string,
+      price_kes: number,
+      capacity: number,
+      tier_type: KenyaSeedTier["tier_type"] = "general",
+      tickets_per_unit = 1
+    ): KenyaSeedTier => ({
+      name,
+      price_kes,
+      compare_at_price_kes: null,
+      badge_text: null,
+      capacity,
+      tier_type,
+      tickets_per_unit,
+      perks: [],
+    });
+
+    const configured: Record<string, KenyaSeedTier[]> = {
+      "the-bag-christmas-special-2026": [
+        tier("Single Pass", 4500, 300),
+        tier("VIP Table of 6", 50000, 20, "group", 6),
+      ],
+      "mara-sugar-vs-muranga-seals-2026": [
+        tier("Regular", 200, 1000),
+        tier("VIP", 500, 100),
+      ],
+      "nairobi-social-and-political-walk-2026-12-21": [
+        tier("General Admission", 1000, 100),
+      ],
+      "family-flani-experience-cocktail-party-2026": [
+        tier("Advance", 1500, 250),
+      ],
+      "100-cities-project-nairobi-dinner-2026-12-25": [
+        tier("Meetup Registration", 1500, 6),
+      ],
+      "zawadi-band-the-grove-2026-12-25": [
+        tier("General Admission", 1000, 100),
+      ],
+      "mahanahim-encounter-season-1-2026-12-26": [
+        tier("Free Registration", 0, 300),
+      ],
+      "sound-afrique-kilifi-2026": [
+        tier("General Admission", 2500, 300),
+      ],
+      "unity-in-diversity-nairobi-2026": [
+        tier("General Admission", 1000, 300),
+      ],
+      "dear-someone-book-launch-2026": [
+        tier("Free Registration", 0, 50),
+      ],
+      "amboseli-crossover-2026": [
+        tier("Resident (per person sharing)", 39500, 40),
+      ],
+      "afreqa-music-festival-2026": [
+        tier("General Admission", 2500, 500),
+      ],
+      "beirut-after-dark-2026": [
+        tier("Advance", 2000, 250),
+      ],
+    };
+
+    return configured[event.slug] || [tier("General Admission", 1000, 100)];
+  })(),
 });
 
 export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
@@ -102,6 +164,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "The BAG Christmas Special",
     category: "Parties",
     description: "The BAG Christmas Special at VetLab Sports Club in Loresho, Nairobi.",
+    poster_url:
+      "https://hustle.imgix.net/31983/product/8613c3ab-5041-44c1-9855-5c66ba6bba56.jpg",
     venue: "VetLab Sports Club, Loresho Ridge",
     county: "Nairobi",
     starts_at: "2026-12-20T14:00:00+03:00",
@@ -116,6 +180,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "Mara Sugar FC vs Murang'a Seals",
     category: "Sports",
     description: "A Kenyan Premier League fixture at William Ole Ntimama Stadium.",
+    poster_url:
+      "https://www.ticketsasa.com/share-image/mara-sugar-fc-vs-muranga-seals.jpg?v=QmdD84A5UwS2qbDT-1797620749",
     venue: "William Ole Ntimama Stadium, Narok",
     county: "Narok",
     starts_at: "2026-12-21T15:00:00+03:00",
@@ -130,6 +196,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "Nairobi Social and Political Walk",
     category: "Food and culture",
     description: "A guided storytelling walk about Nairobi's social and political history.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1178211447%2F159378048099%2F1%2Foriginal.20260223-162532?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=cf8863a5dbe135f9c3a12da3e3dd688d",
     venue: "City Square Post Office, Nairobi",
     county: "Nairobi",
     starts_at: "2026-12-21T14:00:00+03:00",
@@ -144,6 +212,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "Family Flani Experience: Cocktail Party",
     category: "Parties",
     description: "A cocktail party listed at Homeboyz HitLabzz in Nairobi.",
+    poster_url:
+      "https://tikiti.co.ke/storage/posters/w960/01M8XAMRNYWDR1JZ4VY7DB3Q6V.webp",
     venue: "Homeboyz HitLabzz, Nairobi",
     county: "Nairobi",
     starts_at: "2026-12-23T17:00:00+03:00",
@@ -157,6 +227,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "100 Cities Project: Nairobi Dinner with New Friends",
     category: "Food and culture",
     description: "A community dinner listed in Nairobi at the organizer's restaurant of the week.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1152479563%2F2590974569761%2F1%2Foriginal.20251014-030410?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=db271c9281a8bc5259d018a2cf7bb930",
     venue: "Restaurant of the Week, Nairobi",
     county: "Nairobi",
     starts_at: "2026-12-25T19:00:00+03:00",
@@ -171,6 +243,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "Zawadi Band Live at The Grove",
     category: "Music",
     description: "A saxophonist session by Zawadi Band at The Grove Restaurant.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1197906192%2F2936274003741%2F1%2Foriginal.20261113-092141?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.727&fp-y=0.468&s=81e5c5334798febd3d67b5fcd6cc5abe",
     venue: "The Grove Restaurant, Riverside Drive, Nairobi",
     county: "Nairobi",
     starts_at: "2026-12-25T18:00:00+03:00",
@@ -185,6 +259,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "Mahanahim Encounter Season 1",
     category: "Other",
     description: "A church gathering listed at River Of Life Christian Fellowship in Thika.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1196513558%2F3019051246551%2F1%2Foriginal.20261024-194929?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.508&fp-y=0.269&s=53c0520f8e76b6c565e9ba7004e766d2",
     venue: "River Of Life Christian Fellowship, Makongeni Phase 10, Thika",
     county: "Kiambu",
     starts_at: "2026-12-26T13:00:00+03:00",
@@ -199,6 +275,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "S O U N D A F R I Q U E",
     category: "Music",
     description: "A music event listed at The Tribe Bandas in Kilifi.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1194967635%2F3016400137791%2F1%2Foriginal.20261003-113915?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=c352de82101e8963196ba7fbee2db66d",
     venue: "The Tribe Bandas, Kilifi",
     county: "Kilifi",
     starts_at: "2026-12-26T18:00:00+03:00",
@@ -213,6 +291,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "Unity in Diversity: Nairobi Pride of Belonging",
     category: "Festival",
     description: "A community celebration in Nairobi; the organizer lists the venue as to be announced.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1198768347%2F3018123274904%2F1%2Foriginal.20261127-034955?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=51d799138c8387dee9b0c058d8bb227c",
     venue: "Nairobi (exact venue to be announced)",
     county: "Nairobi",
     starts_at: "2026-12-26T10:00:00+03:00",
@@ -227,6 +307,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "Dear Someone Book Launch",
     category: "Food and culture",
     description: "A book launch and meet-and-greet with Mutwa Marlène at Harambee House.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1199977931%2F967962989443%2F1%2Foriginal.20261217-154435?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=a2fcc24c29ae0e4ba70140b505ebe0de",
     venue: "Harambee House, Loresho, Nairobi",
     county: "Nairobi",
     starts_at: "2026-12-29T17:00:00+03:00",
@@ -241,6 +323,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "3 Days 2 Nights Amboseli Crossover",
     category: "Transport",
     description: "A New Year safari departing from KENCOM, with accommodation and game drives in Amboseli.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1200085374%2F269149396129%2F1%2Foriginal.20261219-045830?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.552&fp-y=0.617&s=54cd8342e82c1b0d7bb4bb908e5ae898",
     venue: "KENCOM departure point, Nairobi; destination: Amboseli",
     county: "Nairobi",
     starts_at: "2026-12-30T07:00:00+03:00",
@@ -255,6 +339,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "AFREQA Music Festival",
     category: "Festival",
     description: "A New Year's Eve music festival at the Kenya Railway Museum.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1198918463%2F3021724335100%2F1%2Foriginal.20261130-154133?w=640&auto=format%2Ccompress&q=75&sharp=10&rect=0%2C492%2C1080%2C540&s=15d6fdae7ee00fedfc548d4d143c82c6",
     venue: "Kenya Railway Museum, Nairobi",
     county: "Nairobi",
     starts_at: "2026-12-31T18:00:00+03:00",
@@ -269,6 +355,8 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     title: "Beirut After Dark",
     category: "Nightlife",
     description: "A New Year's Eve event listed at Mezzé on the Deck rooftop in Hurlingham.",
+    poster_url:
+      "https://tikiti.co.ke/storage/posters/w960/events/beirut-after-dark-rg-miles.webp",
     venue: "Mezzé on the Deck, Four Points by Sheraton, Hurlingham",
     county: "Nairobi",
     starts_at: "2026-12-31T20:00:00+03:00",

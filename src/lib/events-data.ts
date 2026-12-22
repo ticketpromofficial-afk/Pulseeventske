@@ -53,7 +53,6 @@ export interface PublicEvent {
   posterUrl?: string | null;
   promoVideoUrl?: string | null;
   backgroundVideoUrl?: string | null;
-  externalRegistrationUrl?: string | null;
   featuredOverride?: boolean;
   desc: string;
   eventFormat?: "in_person" | "online" | "hybrid";
@@ -61,7 +60,6 @@ export interface PublicEvent {
   serviceFeePct?: number;
   organizerVerified?: boolean;
   recentBookingsCount?: number;
-  eventConfig?: Record<string, unknown>;
   highlights?: string[];
   faqs?: { question: string; answer: string }[];
   tiers: PublicTier[];
@@ -172,7 +170,6 @@ export const FALLBACK_SEED_EVENTS: PublicEvent[] = VERIFIED_KENYA_EVENTS.map((ev
   hue: ev.theme_hue,
   promo: ev.promo_level,
   posterUrl: ev.poster_url,
-  externalRegistrationUrl: ev.external_registration_url || null,
   featuredOverride: ev.featured_override,
   desc: ev.description,
   eventFormat: ev.event_format,
@@ -308,11 +305,6 @@ export function mapDbEvent(
     hue: Number(e.theme_hue) || EVENT_CATEGORIES[normalizedCat] || 0,
     promo: promoExpired ? 0 : Number(e.promo_level) || 0,
     posterUrl: e.poster_url || null,
-    externalRegistrationUrl: sanitizeUrl(
-      typeof e.event_config?.externalRegistrationUrl === "string"
-        ? e.event_config.externalRegistrationUrl
-        : null
-    ),
     promoVideoUrl: sanitizeUrl(
       e.promo_video_url ||
         (typeof e.event_config?.promoVideoUrl === "string"
@@ -332,14 +324,11 @@ export function mapDbEvent(
     serviceFeePct: options?.serviceFeePct ?? 5,
     organizerVerified: Boolean(e.organizer_verified),
     recentBookingsCount: options?.recentBookingsCount ?? 0,
-    eventConfig: e.event_config || {},
     highlights: Array.isArray(e.highlights) ? e.highlights : [],
     faqs: Array.isArray(e.faqs) ? e.faqs : [],
     tiers:
       tiers.length > 0
         ? tiers
-        : e.event_config?.externalRegistrationUrl
-        ? []
         : [{ n: "General Admission", p: 1000, l: 100 }],
   };
 }

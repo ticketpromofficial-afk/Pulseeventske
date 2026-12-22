@@ -59,9 +59,6 @@ export async function seedVerifiedKenyaEvents(): Promise<{
       gate_instructions: ev.gate_instructions,
       highlights: ev.highlights,
       faqs: ev.faqs,
-      ...(ev.external_registration_url
-        ? { event_config: { externalRegistrationUrl: ev.external_registration_url } }
-        : {}),
     };
 
     const { data: existingBySlug } = await supabaseAdmin

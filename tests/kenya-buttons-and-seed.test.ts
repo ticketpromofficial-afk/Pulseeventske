@@ -44,7 +44,7 @@ describe("Kenyan Flag Buttons, Verified Kenya Events & 16 Sponsors", () => {
     }
   });
 
-  test("verified listings have source links, unique IDs, and no fabricated TicketProm tiers", () => {
+  test("verified listings have source links, unique IDs, and TicketProm tiers", () => {
     expect(VERIFIED_KENYA_EVENTS.length).toBeGreaterThanOrEqual(10);
     const slugs = new Set<string>();
     const ids = new Set<string>();
@@ -62,7 +62,8 @@ describe("Kenyan Flag Buttons, Verified Kenya Events & 16 Sponsors", () => {
       expect(startTime).toBeGreaterThanOrEqual(new Date("2026-12-20T00:00:00+03:00").getTime());
       expect(startTime).toBeLessThanOrEqual(new Date("2026-12-31T23:59:59+03:00").getTime());
       expect(ev.external_registration_url).toMatch(/^https:\/\//);
-      expect(ev.tiers).toHaveLength(0);
+      expect(ev.poster_url).toMatch(/^https:\/\//);
+      expect(ev.tiers.length).toBeGreaterThan(0);
       expect(ev.organizer_verified).toBe(false);
       for (const t of ev.tiers) {
         expect(t.capacity).toBeGreaterThan(0);
@@ -72,7 +73,24 @@ describe("Kenyan Flag Buttons, Verified Kenya Events & 16 Sponsors", () => {
     }
   });
 
-  test("external event listings map to the organizer URL without creating TicketProm ticket tiers", () => {
+  test("imported listing prices are configured in KES and external registration URLs are not exposed", () => {
+    const bag = VERIFIED_KENYA_EVENTS.find(
+      (event) => event.slug === "the-bag-christmas-special-2026"
+    );
+    const safari = VERIFIED_KENYA_EVENTS.find(
+      (event) => event.slug === "amboseli-crossover-2026"
+    );
+    const familyFlani = VERIFIED_KENYA_EVENTS.find(
+      (event) => event.slug === "family-flani-experience-cocktail-party-2026"
+    );
+    const beirut = VERIFIED_KENYA_EVENTS.find(
+      (event) => event.slug === "beirut-after-dark-2026"
+    );
+    expect(bag?.tiers.map((tier) => tier.price_kes)).toEqual([4500, 50000]);
+    expect(safari?.tiers[0].price_kes).toBe(39500);
+    expect(familyFlani?.tiers[0].price_kes).toBe(1500);
+    expect(beirut?.tiers[0].price_kes).toBe(2000);
+
     const seed = VERIFIED_KENYA_EVENTS.find((event) => event.external_registration_url);
     expect(seed).toBeDefined();
     if (!seed) throw new Error("Expected an externally registered event.");
@@ -90,8 +108,8 @@ describe("Kenyan Flag Buttons, Verified Kenya Events & 16 Sponsors", () => {
       ticket_tiers: [],
     });
 
-    expect(mapped.externalRegistrationUrl).toBe(seed.external_registration_url);
-    expect(mapped.tiers).toHaveLength(0);
+    expect(mapped).not.toHaveProperty("externalRegistrationUrl");
+    expect(mapped.tiers.length).toBeGreaterThan(0);
   });
 
   test("POST /api/admin/seed-events enforces admin RBAC", async () => {

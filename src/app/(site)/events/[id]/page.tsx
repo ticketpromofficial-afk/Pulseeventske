@@ -36,18 +36,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const minPrice =
     event.tiers.length > 0 ? Math.min(...event.tiers.map((t) => t.p)) : 0;
-  const priceTag = event.externalRegistrationUrl
-    ? "External registration"
-    : minPrice > 0
-    ? `From ${formatKES(minPrice)}`
-    : "Free Entry";
+  const priceTag =
+    minPrice > 0 ? `From ${formatKES(minPrice)}` : "Free Entry";
   const locationPart = event.county ? `${event.date}, ${event.county}` : event.date;
   const seoTitle = `${event.title} • ${locationPart} • ${priceTag}`;
-  const seoDescription = `${event.date} at ${event.venue}. ${
-    event.externalRegistrationUrl
-      ? "Register with the event organizer."
-      : `Passes ${minPrice > 0 ? `from ${formatKES(minPrice)}` : "free RSVP"} via M-Pesa with instant QR entry.`
-  } ${event.desc}`.slice(0, 158);
+  const seoDescription = `${event.date} at ${event.venue}. Passes ${
+    minPrice > 0 ? `from ${formatKES(minPrice)}` : "free RSVP"
+  } via M-Pesa with instant QR entry. ${event.desc}`.slice(0, 158);
 
   return {
     title: seoTitle,
@@ -163,15 +158,8 @@ export default async function EventDetailPage({ params }: Props) {
     eventStatus: "https://schema.org/EventScheduled",
     eventAttendanceMode: attendanceMode,
     location: eventLocation,
-    offers: event.externalRegistrationUrl
-      ? {
-          "@type": "Offer",
-          url: event.externalRegistrationUrl,
-          availability: ended
-            ? "https://schema.org/SoldOut"
-            : "https://schema.org/InStock",
-        }
-      : event.tiers.length > 1
+    offers:
+      event.tiers.length > 1
         ? {
             "@type": "AggregateOffer",
             url: eventPageUrl,
@@ -302,13 +290,9 @@ export default async function EventDetailPage({ params }: Props) {
                     <Calendar className="w-4 h-4 text-[#16a34a]" />
                     {formatKenyanDateTime(event.startsAt)}
                   </span>
-                            <span className="text-white font-semibold">
-                              {event.externalRegistrationUrl
-                                ? "Register with organizer"
-                                : minPrice > 0
-                                ? `From ${formatKES(minPrice)}`
-                                : "Free Entry"}
-                            </span>
+                  <span className="text-white font-semibold">
+                    {minPrice > 0 ? `From ${formatKES(minPrice)}` : "Free Entry"}
+                  </span>
                 </div>
 
                 <p className="text-sm sm:text-base text-white/85 max-w-2xl leading-relaxed mb-6">
@@ -352,24 +336,7 @@ export default async function EventDetailPage({ params }: Props) {
             </div>
           </div>
 
-          {event.externalRegistrationUrl ? (
-            <section className="card p-6 md:p-8 max-w-lg mx-auto w-full text-center space-y-3">
-              <h2 className="text-xl font-bold">Tickets & registration</h2>
-              <p className="text-sm text-[var(--mute)]">
-                TicketProm lists this event; registration is handled by the organizer.
-              </p>
-              <a
-                href={event.externalRegistrationUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="kenya-flag-btn inline-flex"
-              >
-                Check details &amp; register
-              </a>
-            </section>
-          ) : (
-            <EventCheckoutClient event={event} salesClosed={ended} />
-          )}
+          <EventCheckoutClient event={event} salesClosed={ended} />
 
           {/* FAQs */}
           <section className="card p-6 sm:p-8 mt-10 mb-10">
