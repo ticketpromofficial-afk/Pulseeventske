@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">She Power Conference 2027</title>
+  <desc id="desc">A Nairobi conference for learning, networking and pitching, March 20, 2027.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#251127"/>
+      <stop offset="1" stop-color="#762d55"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#ffbdc9"/>
+      <stop offset="1" stop-color="#ff6f91"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <circle cx="935" cy="305" r="260" fill="none" stroke="#ffbdc9" stroke-opacity=".16" stroke-width="2"/>
+  <circle cx="935" cy="305" r="200" fill="none" stroke="#ffbdc9" stroke-opacity=".2" stroke-width="2"/>
+  <circle cx="935" cy="305" r="140" fill="none" stroke="#ffbdc9" stroke-opacity=".25" stroke-width="2"/>
+  <path d="M780 455c88-130 185-206 300-260M815 510c102-90 182-138 275-175" fill="none" stroke="url(#accent)" stroke-width="8" stroke-linecap="round"/>
+  <rect x="76" y="76" width="8" height="478" rx="4" fill="url(#accent)"/>
+  <text x="120" y="155" fill="#ffbdc9" font-family="Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="5">LEARN  /  NETWORK  /  PITCH</text>
+  <text x="120" y="290" fill="#ffffff" font-family="Arial, sans-serif" font-size="94" font-weight="800">SHE POWER</text>
+  <text x="120" y="355" fill="#f7dbe3" font-family="Arial, sans-serif" font-size="34" font-weight="600">CONFERENCE 2027</text>
+  <rect x="120" y="430" width="275" height="58" rx="29" fill="url(#accent)"/>
+  <text x="257" y="468" fill="#251127" font-family="Arial, sans-serif" font-size="23" font-weight="800" text-anchor="middle">MAR 20, 2027</text>
+  <text x="120" y="545" fill="#f7dbe3" font-family="Arial, sans-serif" font-size="19" letter-spacing="1">NAIROBI, KENYA</text>
+</svg>

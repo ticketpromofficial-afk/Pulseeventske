@@ -44,7 +44,7 @@ describe("Kenyan Flag Buttons, Verified Kenya Events & 16 Sponsors", () => {
     }
   });
 
-  test("verified listings have source links, unique IDs, and TicketProm tiers", () => {
+  test("verified listings have unique IDs and TicketProm tiers without external registration links", () => {
     expect(VERIFIED_KENYA_EVENTS.length).toBeGreaterThanOrEqual(10);
     const slugs = new Set<string>();
     const ids = new Set<string>();
@@ -60,9 +60,10 @@ describe("Kenyan Flag Buttons, Verified Kenya Events & 16 Sponsors", () => {
 
       const startTime = new Date(ev.starts_at).getTime();
       expect(startTime).toBeGreaterThanOrEqual(new Date("2026-12-20T00:00:00+03:00").getTime());
-      expect(startTime).toBeLessThanOrEqual(new Date("2026-12-31T23:59:59+03:00").getTime());
-      expect(ev.external_registration_url).toMatch(/^https:\/\//);
-      expect(ev.poster_url).toMatch(/^https:\/\//);
+      expect(startTime).toBeLessThanOrEqual(new Date("2027-03-31T23:59:59+03:00").getTime());
+      expect(ev.poster_url).toMatch(/^(https:\/\/\S+|\/posters\/[^/]+\.svg)$/);
+      expect(ev.description).not.toMatch(/ticketsasa|eventbrite|tikiti|kunafom/i);
+      expect(ev).not.toHaveProperty("external_registration_url");
       expect(ev.tiers.length).toBeGreaterThan(0);
       expect(ev.organizer_verified).toBe(false);
       for (const t of ev.tiers) {
@@ -71,9 +72,52 @@ describe("Kenyan Flag Buttons, Verified Kenya Events & 16 Sponsors", () => {
         expect(t.compare_at_price_kes).toBeNull();
       }
     }
+
+    const additions = VERIFIED_KENYA_EVENTS.filter((event) =>
+      event.id.startsWith("e3000001-")
+    );
+    expect(additions).toHaveLength(20);
+    expect(additions.every((event) => event.tiers.length > 0)).toBe(true);
+    for (const event of additions) {
+      const startTime = new Date(event.starts_at).getTime();
+      expect(startTime).toBeGreaterThanOrEqual(
+        new Date("2026-12-26T00:00:00+03:00").getTime()
+      );
+      expect(startTime).toBeLessThanOrEqual(
+        new Date("2027-03-31T23:59:59+03:00").getTime()
+      );
+      expect(event.description).not.toMatch(/https?:\/\/|ticketsasa|eventbrite|tikiti|kunafom/i);
+      if (event.poster_url.startsWith("/posters/")) {
+        expect(
+          fs.existsSync(path.resolve(process.cwd(), "public", event.poster_url.slice(1)))
+        ).toBe(true);
+      }
+    }
+
+    const migration = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/026_ticketprom_upcoming_events.sql"),
+      "utf8"
+    );
+    expect(migration).not.toMatch(/https?:\/\//i);
+    const eventValues = migration.split("insert into events")[0];
+    const tierValues = migration.split("with upcoming_tiers")[1] || "";
+    expect((eventValues.match(/^\s{4}\('/gm) || [])).toHaveLength(20);
+    expect((tierValues.match(/^\s{4}\('/gm) || [])).toHaveLength(21);
+    for (const event of additions) {
+      expect(migration).toContain(`'${event.slug}'`);
+    }
+
+    const posterMigration = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/027_upcoming_event_posters.sql"),
+      "utf8"
+    );
+    for (const event of additions) {
+      expect(posterMigration).toContain(`'${event.slug}'`);
+      expect(posterMigration).toContain(`'${event.poster_url}'`);
+    }
   });
 
-  test("imported listing prices are configured in KES and external registration URLs are not exposed", () => {
+  test("imported listing prices are configured in KES and event data has no external registration URLs", () => {
     const bag = VERIFIED_KENYA_EVENTS.find(
       (event) => event.slug === "the-bag-christmas-special-2026"
     );
@@ -91,9 +135,7 @@ describe("Kenyan Flag Buttons, Verified Kenya Events & 16 Sponsors", () => {
     expect(familyFlani?.tiers[0].price_kes).toBe(1500);
     expect(beirut?.tiers[0].price_kes).toBe(2000);
 
-    const seed = VERIFIED_KENYA_EVENTS.find((event) => event.external_registration_url);
-    expect(seed).toBeDefined();
-    if (!seed) throw new Error("Expected an externally registered event.");
+    const seed = VERIFIED_KENYA_EVENTS[0];
     const mapped = mapDbEvent({
       id: seed.id,
       slug: seed.slug,
@@ -102,14 +144,25 @@ describe("Kenyan Flag Buttons, Verified Kenya Events & 16 Sponsors", () => {
       venue: seed.venue,
       starts_at: seed.starts_at,
       poster_url: seed.poster_url,
-      event_config: {
-        externalRegistrationUrl: seed.external_registration_url,
-      },
+      event_config: {},
       ticket_tiers: [],
     });
 
     expect(mapped).not.toHaveProperty("externalRegistrationUrl");
     expect(mapped.tiers.length).toBeGreaterThan(0);
+
+    const legacyListing = mapDbEvent({
+      id: "legacy-event",
+      slug: "legacy-event",
+      title: "Legacy Event",
+      category: "Music",
+      venue: "Nairobi",
+      starts_at: "2027-01-01T18:00:00+03:00",
+      description:
+        "Live music listed by Ticketsasa. Registration and details: https://ticketsasa.com/events/legacy",
+      ticket_tiers: [],
+    });
+    expect(legacyListing.desc).not.toMatch(/ticketsasa|https?:\/\//i);
   });
 
   test("POST /api/admin/seed-events enforces admin RBAC", async () => {

@@ -41,7 +41,6 @@ export interface KenyaSeedEvent {
   highlights: string[];
   faqs: Array<{ question: string; answer: string }>;
   tiers: KenyaSeedTier[];
-  external_registration_url: string;
 }
 
 export const LEGACY_DEMO_SLUGS = [
@@ -151,6 +150,67 @@ const externalEvent = (
       "beirut-after-dark-2026": [
         tier("Advance", 2000, 250),
       ],
+      "2026-new-years-eve-party-tigoni": [
+        tier("General Admission (estimated)", 2500, 300),
+      ],
+      "aromatherapy-class-nairobi-2027-01-10": [
+        tier("Workshop Pass (estimated)", 2500, 40),
+      ],
+      "lmi-leadership-celebration-2027": [
+        tier("Registration", 2000, 150),
+      ],
+      "godless-corner-nairobi-2027-01-10": [
+        tier("Community Meetup (estimated)", 500, 100),
+      ],
+      "odoo-academy-payroll-hr-nairobi-2027": [
+        tier("Free Registration", 0, 100),
+      ],
+      "tour-embu-falls-2027-01-31": [
+        tier("Tour Pass (estimated)", 1500, 50),
+      ],
+      "innovation-technology-bootcamp-nakuru-2027": [
+        tier("Bootcamp Pass", 1500, 100, "multi_day"),
+      ],
+      "odoo-academy-crm-sales-nairobi-2027": [
+        tier("Free Registration", 0, 100),
+      ],
+      "nairobi-tech-week-lab-zero-2027": [
+        tier("Full Week (USD 500 equivalent)", 65000, 100, "multi_day"),
+        tier("Demo Day Only (USD 75 equivalent)", 9750, 100),
+      ],
+      "east-africa-business-growth-ai-summit-2027": [
+        tier("Summit Pass (estimated)", 1500, 200),
+      ],
+      "she-power-conference-nairobi-2027": [
+        tier("Conference Pass (estimated)", 2500, 300),
+      ],
+      "afte-kenya-finance-trading-expo-2027": [
+        tier("Expo Pass (estimated)", 2500, 500),
+      ],
+      "worldview-education-fair-nairobi-2027": [
+        tier("Fair Pass (estimated)", 500, 300),
+      ],
+      "kpra-business-home-expo-2027": [
+        tier("Expo Pass (estimated)", 500, 500),
+      ],
+      "godless-corner-nairobi-2027-02-14": [
+        tier("Community Meetup (estimated)", 500, 100),
+      ],
+      "godless-corner-nairobi-2027-03-14": [
+        tier("Community Meetup (estimated)", 500, 100),
+      ],
+      "aromatherapy-class-nairobi-2027-02-14": [
+        tier("Workshop Pass (estimated)", 2500, 40),
+      ],
+      "aromatherapy-class-nairobi-2027-03-14": [
+        tier("Workshop Pass (estimated)", 2500, 40),
+      ],
+      "zawadi-band-the-grove-2027-01-01": [
+        tier("General Admission (estimated)", 1000, 100),
+      ],
+      "mahanahim-encounter-season-1-2027-01-02": [
+        tier("Free Registration", 0, 300),
+      ],
     };
 
     return configured[event.slug] || [tier("General Admission", 1000, 100)];
@@ -171,8 +231,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-20T14:00:00+03:00",
     ends_at: null,
     theme_hue: 0.92,
-    external_registration_url:
-      "https://events.kunafom.com/events/e1b6b4b6-37fb-42b6-af56-89ed49686886",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000002",
@@ -187,8 +245,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-21T15:00:00+03:00",
     ends_at: "2026-12-21T17:00:00+03:00",
     theme_hue: 0.35,
-    external_registration_url:
-      "https://www.ticketsasa.com/events/mara-sugar-fc-vs-muranga-seals",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000003",
@@ -203,8 +259,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-21T14:00:00+03:00",
     ends_at: null,
     theme_hue: 0.33,
-    external_registration_url:
-      "https://www.eventbrite.com/e/nairobi-social-and-political-walk-tickets-1278034077329",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000004",
@@ -219,7 +273,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-23T17:00:00+03:00",
     ends_at: null,
     theme_hue: 0.92,
-    external_registration_url: "https://tikiti.co.ke/e/family-flani-experience",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000005",
@@ -234,8 +287,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-25T19:00:00+03:00",
     ends_at: null,
     theme_hue: 0.33,
-    external_registration_url:
-      "https://www.eventbrite.com/e/100-cities-project-nairobi-dinner-with-new-friends-tickets-1839313820149",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000006",
@@ -250,8 +301,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-25T18:00:00+03:00",
     ends_at: null,
     theme_hue: 0.12,
-    external_registration_url:
-      "https://www.eventbrite.com/e/zawadi-band-live-at-the-grove-saxophonist-session-tickets-2004807673720",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000007",
@@ -266,8 +315,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-26T13:00:00+03:00",
     ends_at: null,
     theme_hue: 0,
-    external_registration_url:
-      "https://www.eventbrite.com/e/mahanahim-encounter-season-1-tickets-2003862122551",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000008",
@@ -282,8 +329,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-26T18:00:00+03:00",
     ends_at: null,
     theme_hue: 0.12,
-    external_registration_url:
-      "https://www.eventbrite.com/e/s-o-u-n-d-a-f-r-i-q-u-e-tickets-2002873767354",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000009",
@@ -298,8 +343,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-26T10:00:00+03:00",
     ends_at: "2026-12-28T12:00:00+03:00",
     theme_hue: 0.05,
-    external_registration_url:
-      "https://www.eventbrite.com/e/unity-in-diversity-nairobi-pride-of-belonging-2026-an-exciting-celebration-tickets-2005518490793",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000010",
@@ -314,8 +357,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-29T17:00:00+03:00",
     ends_at: "2026-12-29T20:00:00+03:00",
     theme_hue: 0.33,
-    external_registration_url:
-      "https://www.eventbrite.com/e/dear-someone-book-launch-meet-greet-with-mutwa-marlene-tickets-2007101856683",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000011",
@@ -330,8 +371,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-30T07:00:00+03:00",
     ends_at: "2027-01-01T15:00:00+03:00",
     theme_hue: 0.45,
-    external_registration_url:
-      "https://www.eventbrite.com/e/3-days-2-nights-amboseli-crossover-39500-tickets-2007330422329",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000012",
@@ -346,8 +385,6 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-31T18:00:00+03:00",
     ends_at: "2027-01-01T06:00:00+03:00",
     theme_hue: 0.05,
-    external_registration_url:
-      "https://www.eventbrite.com/e/afreqa-music-festival-tickets-2005049742755",
   }),
   externalEvent({
     id: "e2000001-0000-4000-8000-000000000013",
@@ -362,6 +399,283 @@ export const VERIFIED_KENYA_EVENTS: KenyaSeedEvent[] = [
     starts_at: "2026-12-31T20:00:00+03:00",
     ends_at: null,
     theme_hue: 0.98,
-    external_registration_url: "https://tikiti.co.ke/e/beirut-after-dark",
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000001",
+    slug: "2026-new-years-eve-party-tigoni",
+    title: "2026 New Year's Eve Party",
+    category: "Parties",
+    description: "Welcome 2027 with an in-person New Year's Eve celebration at Agikuyu Cultural Paradise in Tigoni. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1200207329%2F2999429032860%2F1%2Foriginal.20261221-141032?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.094&fp-y=0.29&s=9cd59a349e70f0b90c335b7829103d28",
+    venue: "Agikuyu Cultural Paradise, Tigoni",
+    county: "Kiambu",
+    starts_at: "2026-12-31T16:00:00+03:00",
+    ends_at: "2027-01-01T05:00:00+03:00",
+    theme_hue: 0.92,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000002",
+    slug: "aromatherapy-class-nairobi-2027-01-10",
+    title: "Aromatherapy Class - January Session",
+    category: "Health",
+    description: "Learn to use essential oils and make massage oil, bath salts and body scrub at The Biblica Conference Centre. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1185798806%2F230620881299%2F1%2Foriginal.20260531-134702?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=3a5ac6b52e469a10a2eb7a70e67aaa83",
+    venue: "The Biblica Conference Centre, Denis Pritt Road",
+    county: "Nairobi",
+    starts_at: "2027-01-10T14:00:00+03:00",
+    ends_at: null,
+    theme_hue: 0.62,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000003",
+    slug: "lmi-leadership-celebration-2027",
+    title: "LMI Leadership Celebration",
+    category: "Business",
+    description: "An afternoon of leadership stories, networking and celebration with LMI East Africa at Muthaiga Country Club. Organizer-listed registration price: KSh 2,000.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1198975922%2F2622355640271%2F1%2Foriginal.20261201-101802?w=640&auto=format%2Ccompress&q=75&sharp=10&rect=0%2C0%2C1880%2C940&s=162e862da769c7fb8a3a69e55bef9b7b",
+    venue: "Muthaiga Country Club, 30 Muthaiga Road",
+    county: "Nairobi",
+    starts_at: "2027-01-19T16:00:00+03:00",
+    ends_at: "2027-01-19T18:00:00+03:00",
+    theme_hue: 0.35,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000004",
+    slug: "godless-corner-nairobi-2027-01-10",
+    title: "The Godless Corner - January Meetup",
+    category: "Community",
+    description: "A monthly discussion and networking meetup for Nairobi's non-religious community at Swiss-Belinn Nairobi. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1199195725%2F184713249715%2F1%2Foriginal.20261204-124819?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=96468c0665ecacd658d4762a8cb67946",
+    venue: "Swiss-Belinn Nairobi, Kileleshwa",
+    county: "Nairobi",
+    starts_at: "2027-01-10T16:00:00+03:00",
+    ends_at: null,
+    theme_hue: 0.62,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000005",
+    slug: "odoo-academy-payroll-hr-nairobi-2027",
+    title: "Odoo Academy: Payroll & HR Training",
+    category: "Technology",
+    description: "A free, full-day hands-on session covering employee management, contracts, attendance, payroll and reporting at Standard Chartered Bank's Nairobi head office.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1183226498%2F249279770594%2F1%2Foriginal.20260428-142510?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.949&fp-y=0.514&s=a886664f84b82c76a1ba0f1d087f4831",
+    venue: "Standard Chartered Bank Head Office, 48 Westlands Road",
+    county: "Nairobi",
+    starts_at: "2027-01-27T09:00:00+03:00",
+    ends_at: "2027-01-27T17:00:00+03:00",
+    theme_hue: 0.35,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000006",
+    slug: "tour-embu-falls-2027-01-31",
+    title: "Tour to Embu Falls",
+    category: "Travel",
+    description: "A three-hour guided outing to Embu Falls, meeting at Java Blue in Embu. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1200200795%2F3024051402337%2F1%2Foriginal.20261221-105103?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=a60f430a9128ee720fd7214a362529e3",
+    venue: "Java Blue, Embu",
+    county: "Embu",
+    starts_at: "2027-01-31T10:00:00+03:00",
+    ends_at: "2027-01-31T13:00:00+03:00",
+    theme_hue: 0.45,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000007",
+    slug: "innovation-technology-bootcamp-nakuru-2027",
+    title: "Innovation & Technology Bootcamp 2027 | Nakuru",
+    category: "Technology",
+    description: "Two days of hands-on IoT, phone repair, problem-solving and tech entrepreneurship, hosted by Africa Tech Space and Rift Valley Institute of Business Studies. Organizer-listed participation fee: KSh 1,500.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1198141663%2F3021302991195%2F1%2Foriginal.20261117-081902?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=583778126b4307214bd0c63a3e762560",
+    venue: "Biashara Centre, 4th Floor, Nakuru",
+    county: "Nakuru",
+    starts_at: "2027-01-21T08:00:00+03:00",
+    ends_at: "2027-01-22T17:00:00+03:00",
+    theme_hue: 0.35,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000008",
+    slug: "odoo-academy-crm-sales-nairobi-2027",
+    title: "Odoo Academy: CRM & Sales Training",
+    category: "Technology",
+    description: "A free, full-day Nairobi training on managing sales prospects and CRM workflows with Odoo at Standard Chartered Bank's head office.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1200206328%2F249279770594%2F1%2Foriginal.20261221-134708?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=e9865966b9c145a9bc0272d982b31f8a",
+    venue: "Standard Chartered Bank Head Office, 48 Westlands Road",
+    county: "Nairobi",
+    starts_at: "2027-02-03T08:30:00+03:00",
+    ends_at: "2027-02-03T17:00:00+03:00",
+    theme_hue: 0.35,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000009",
+    slug: "nairobi-tech-week-lab-zero-2027",
+    title: "Nairobi Tech Week (Lab Zero)",
+    category: "Technology",
+    description: "Five hands-on days of robotics and AI for students at Nova Pioneer International School, ending with a student demo day. The organizer lists USD 500 for the full week and USD 75 for Demo Day; KES ticket prices are approximate conversions.",
+    poster_url: "/posters/nairobi-tech-week-lab-zero-2027.svg",
+    venue: "Nova Pioneer International School, Nairobi",
+    county: "Nairobi",
+    starts_at: "2027-02-22T09:00:00+03:00",
+    ends_at: "2027-02-26T17:00:00+03:00",
+    theme_hue: 0.35,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000010",
+    slug: "east-africa-business-growth-ai-summit-2027",
+    title: "East Africa Business Growth, AI & Digital Transformation Summit 2027",
+    category: "Business",
+    description: "A Nairobi summit for entrepreneurs, business leaders and technology professionals on regional growth and practical AI and digital-transformation strategies. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1199397078%2F2985323461227%2F1%2Foriginal.20261208-100039?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=c7c72c7e6137b16bdf8a95f371ce92e6",
+    venue: "Westlands, Nairobi",
+    county: "Nairobi",
+    starts_at: "2027-03-18T09:00:00+03:00",
+    ends_at: "2027-03-18T11:00:00+03:00",
+    theme_hue: 0.35,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000011",
+    slug: "she-power-conference-nairobi-2027",
+    title: "She Power Conference 2027",
+    category: "Business",
+    description: "A Nairobi conference with opportunities to learn, network and pitch a business. The venue is to be confirmed by the organizer; TicketProm price is estimated.",
+    poster_url: "/posters/she-power-conference-nairobi-2027.svg",
+    venue: "Nairobi (venue to be confirmed)",
+    county: "Nairobi",
+    starts_at: "2027-03-20T08:00:00+03:00",
+    ends_at: "2027-03-20T17:00:00+03:00",
+    theme_hue: 0.92,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000012",
+    slug: "afte-kenya-finance-trading-expo-2027",
+    title: "Africa Finance & Trading Expo - AFTE Kenya 2027",
+    category: "Business",
+    description: "The two-day AFTE expo brings together Africa's Forex, crypto and fintech ecosystem at Sarit Expo Centre. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1198903596%2F2816023954691%2F1%2Foriginal.20261130-104924?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=7d935fb67997b140ef84f65643beb08c",
+    venue: "The Sarit Expo Centre, Karuna Road",
+    county: "Nairobi",
+    starts_at: "2027-03-23T10:30:00+03:00",
+    ends_at: "2027-03-24T18:00:00+03:00",
+    theme_hue: 0.35,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000013",
+    slug: "worldview-education-fair-nairobi-2027",
+    title: "Worldview Education Fair 2027 - Nairobi",
+    category: "Education",
+    description: "Meet international university representatives, explore study-abroad options and learn about scholarship opportunities at Nairobi Serena Hotel. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1182313056%2F96675537591%2F1%2Foriginal.20260416-113154?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=4941af9c6c95cfb9106124259d55f916",
+    venue: "Nairobi Serena Hotel, Kenyatta Avenue",
+    county: "Nairobi",
+    starts_at: "2027-03-20T12:00:00+03:00",
+    ends_at: "2027-03-20T17:00:00+03:00",
+    theme_hue: 0.35,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000014",
+    slug: "kpra-business-home-expo-2027",
+    title: "KPRA Business & Home Expo 2027",
+    category: "Business",
+    description: "A three-day property, business and home-solutions expo by the Kenya Professional Realtors Association at Garden City Mall. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1198319010%2F3021674364739%2F1%2Foriginal.20261119-135830?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=894b7e1b243af57a0d643fbc0493a8dd",
+    venue: "Garden City Mall, Thika Road",
+    county: "Nairobi",
+    starts_at: "2027-03-19T09:00:00+03:00",
+    ends_at: "2027-03-21T18:00:00+03:00",
+    theme_hue: 0.35,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000015",
+    slug: "godless-corner-nairobi-2027-02-14",
+    title: "The Godless Corner - February Meetup",
+    category: "Community",
+    description: "The February edition of the monthly discussion and networking meetup for Nairobi's non-religious community at Swiss-Belinn Nairobi. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1199195725%2F184713249715%2F1%2Foriginal.20261204-124819?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=96468c0665ecacd658d4762a8cb67946",
+    venue: "Swiss-Belinn Nairobi, Kileleshwa",
+    county: "Nairobi",
+    starts_at: "2027-02-14T16:00:00+03:00",
+    ends_at: null,
+    theme_hue: 0.62,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000016",
+    slug: "godless-corner-nairobi-2027-03-14",
+    title: "The Godless Corner - March Meetup",
+    category: "Community",
+    description: "The March edition of the monthly discussion and networking meetup for Nairobi's non-religious community at Swiss-Belinn Nairobi. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1199195725%2F184713249715%2F1%2Foriginal.20261204-124819?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=96468c0665ecacd658d4762a8cb67946",
+    venue: "Swiss-Belinn Nairobi, Kileleshwa",
+    county: "Nairobi",
+    starts_at: "2027-03-14T16:00:00+03:00",
+    ends_at: null,
+    theme_hue: 0.62,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000017",
+    slug: "aromatherapy-class-nairobi-2027-02-14",
+    title: "Aromatherapy Class - February Session",
+    category: "Health",
+    description: "Learn to use essential oils and make massage oil, bath salts and body scrub at The Biblica Conference Centre. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1185798806%2F230620881299%2F1%2Foriginal.20260531-134702?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=3a5ac6b52e469a10a2eb7a70e67aaa83",
+    venue: "The Biblica Conference Centre, Denis Pritt Road",
+    county: "Nairobi",
+    starts_at: "2027-02-14T14:00:00+03:00",
+    ends_at: null,
+    theme_hue: 0.62,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000018",
+    slug: "aromatherapy-class-nairobi-2027-03-14",
+    title: "Aromatherapy Class - March Session",
+    category: "Health",
+    description: "Learn to use essential oils and make massage oil, bath salts and body scrub at The Biblica Conference Centre. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1185798806%2F230620881299%2F1%2Foriginal.20260531-134702?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.5&fp-y=0.5&s=3a5ac6b52e469a10a2eb7a70e67aaa83",
+    venue: "The Biblica Conference Centre, Denis Pritt Road",
+    county: "Nairobi",
+    starts_at: "2027-03-14T14:00:00+03:00",
+    ends_at: null,
+    theme_hue: 0.62,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000019",
+    slug: "zawadi-band-the-grove-2027-01-01",
+    title: "Zawadi Band at The Grove - January Session",
+    category: "Music",
+    description: "A saxophonist session by Zawadi Band at The Grove Restaurant on Riverside Drive. Ticket price is estimated because the organizer did not publish one.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1197906192%2F2936274003741%2F1%2Foriginal.20261113-092141?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.727&fp-y=0.468&s=81e5c5334798febd3d67b5fcd6cc5abe",
+    venue: "The Grove Restaurant, Riverside Drive",
+    county: "Nairobi",
+    starts_at: "2027-01-01T18:00:00+03:00",
+    ends_at: null,
+    theme_hue: 0.12,
+  }),
+  externalEvent({
+    id: "e3000001-0000-4000-8000-000000000020",
+    slug: "mahanahim-encounter-season-1-2027-01-02",
+    title: "Mahanahim Encounter Season 1 - January Session",
+    category: "Community",
+    description: "A church gathering at River Of Life Christian Fellowship in Thika. Free registration.",
+    poster_url:
+      "https://img.evbuc.com/https%3A%2F%2Fcdn.evbuc.com%2Fimages%2F1196513558%2F3019051246551%2F1%2Foriginal.20261024-194929?crop=focalpoint&fit=crop&w=640&auto=format%2Ccompress&q=75&sharp=10&fp-x=0.508&fp-y=0.269&s=53c0520f8e76b6c565e9ba7004e766d2",
+    venue: "River Of Life Christian Fellowship, Makongeni Phase 10",
+    county: "Kiambu",
+    starts_at: "2027-01-02T13:00:00+03:00",
+    ends_at: null,
+    theme_hue: 0,
   }),
 ];

@@ -1326,16 +1326,17 @@ export default function PulseExactApp({
       try {
         R = new THREE.WebGLRenderer({
           canvas: cv,
-          antialias: !isMobile || dpr < 1.5,
+          antialias: true,
           alpha: true,
           powerPreference: isMobile ? "low-power" : "high-performance",
         });
-      } catch {
-        // fallback handled by CSS background
+      } catch (error) {
+        rootRef.current?.classList.add("gl-fallback");
+        console.warn("WebGL tunnel unavailable; showing the CSS fallback.", error);
       }
 
       if (R) {
-        R.setPixelRatio(Math.min(dpr, isMobile ? 1.25 : 1.5));
+        R.setPixelRatio(Math.min(dpr, 1.5));
         const S = new THREE.Scene();
 
         S.add(new THREE.AmbientLight(0xffffff, 0.95));
@@ -1350,35 +1351,54 @@ export default function PulseExactApp({
           const dark = isDark();
           const bgHex = dark ? 0x090b0a : 0xffffff;
           S.background = new THREE.Color(bgHex);
-          S.fog = new THREE.FogExp2(bgHex, dark ? 0.011 : 0.0046);
+          S.fog = new THREE.FogExp2(bgHex, dark ? 0.0025 : 0.0012);
         };
         applySceneTheme();
 
-        const C = new THREE.PerspectiveCamera(70, 1, 0.1, 600);
         const LEN = 420;
         const N = isMobile ? 22 : 42;
         const rings: THREE.Mesh[] = [];
         const beams: THREE.Mesh[] = [];
+        const initialAspect = window.innerWidth / window.innerHeight;
+        const ringScale = isMobile
+          ? Math.min(0.8, Math.max(0.55, initialAspect * 2.2))
+          : 1;
+        const getCameraFov = () => {
+          const aspect = window.innerWidth / window.innerHeight;
+          if (aspect < 0.8) {
+            const outerRingRadius = 10.7 * ringScale;
+            const ringSpacing = LEN / N;
+            const fitFov =
+              (2 *
+                Math.atan(outerRingRadius / (ringSpacing * Math.max(aspect, 0.25))) *
+                180) /
+                Math.PI +
+              6;
+            return Math.min(118, Math.max(isMobile ? 90 : 70, fitFov));
+          }
+          return isMobile ? 85 : 70;
+        };
+        const C = new THREE.PerspectiveCamera(getCameraFov(), 1, 0.1, 600);
 
         const lightPalette = [0x0b0d0c, 0xc8102e, 0x006b3f];
         const darkPalette = [0xc8102e, 0xf8f6f0, 0x16a34a];
         const getPalette = () => (isDark() ? darkPalette : lightPalette);
 
         const pal = getPalette();
-        const torusRadialSegs = 8;
-        const torusTubularSegs = isMobile ? 36 : 52;
+        const torusRadialSegs = isMobile ? 10 : 8;
+        const torusTubularSegs = isMobile ? 48 : 52;
         for (let i = 0; i < N; i++) {
           const r = new THREE.Mesh(
             new THREE.TorusGeometry(
               9 + Math.sin(i * 0.7) * 1.5,
-              0.115,
+              isMobile ? 0.2 : 0.115,
               torusRadialSegs,
               torusTubularSegs
             ),
             new THREE.MeshBasicMaterial({
               color: pal[i % pal.length],
               transparent: true,
-              opacity: isDark() ? 0.7 : 0.84,
+              opacity: isDark() ? 0.85 : 0.95,
             })
           );
           r.position.z = -i * (LEN / N);
@@ -1404,7 +1424,7 @@ export default function PulseExactApp({
         }
         const dropTex = new THREE.CanvasTexture(dropCanvas);
 
-        const pc = isMobile ? 300 : 680;
+        const pc = isMobile ? 420 : 680;
         const pp = new Float32Array(pc * 3);
         const pColors = new Float32Array(pc * 3);
         const tmpC = new THREE.Color();
@@ -1432,7 +1452,7 @@ export default function PulseExactApp({
         refreshParticleColors();
 
         const pm = new THREE.PointsMaterial({
-          size: isDark() ? 0.24 : 0.38,
+          size: isDark() ? (isMobile ? 0.32 : 0.24) : (isMobile ? 0.48 : 0.38),
           map: dropTex,
           alphaTest: 0.04,
           transparent: true,
@@ -1458,7 +1478,7 @@ export default function PulseExactApp({
           speed: number;
         }[] = [];
 
-        const dropletCount = isMobile ? 12 : 24;
+        const dropletCount = isMobile ? 16 : 24;
         for (let dIdx = 0; dIdx < dropletCount; dIdx++) {
           const angle = Math.random() * Math.PI * 2;
           const rad = 6.2 + Math.random() * 11.5;
@@ -1485,7 +1505,7 @@ export default function PulseExactApp({
           });
         }
 
-        const beamCount = isMobile ? 4 : 7;
+        const beamCount = isMobile ? 5 : 7;
         for (let k = 0; k < beamCount; k++) {
           const b = new THREE.Mesh(
             new THREE.CylinderGeometry(0.15, 2.8, 60, 12, 1, true),
@@ -1509,9 +1529,11 @@ export default function PulseExactApp({
           rings.forEach((r, idx) => {
             const m = r.material as THREE.MeshBasicMaterial;
             m.color.setHex(curPal[idx % curPal.length]);
-            m.opacity = dark ? 0.7 : 0.84;
+            m.opacity = dark ? 0.85 : 0.95;
           });
-          pm.size = dark ? 0.24 : 0.38;
+          pm.size = dark
+            ? (isMobile ? 0.32 : 0.24)
+            : (isMobile ? 0.48 : 0.38);
           pm.opacity = dark ? 0.8 : 0.92;
           refreshParticleColors();
           droplets.forEach((d, idx) => {
@@ -1546,16 +1568,17 @@ export default function PulseExactApp({
           if (!R || !cv) return;
           const w = cv.clientWidth || window.innerWidth;
           const h = cv.clientHeight || window.innerHeight;
-          R.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5));
+          R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
           R.setSize(w, h, false);
           C.aspect = w / h;
+          C.fov = getCameraFov();
           C.updateProjectionMatrix();
           updateMaxScroll();
         }
         window.addEventListener("resize", size, sig);
         if (typeof ResizeObserver !== "undefined") {
-          resizeObs = new ResizeObserver(updateMaxScroll);
-          resizeObs.observe(document.body);
+          resizeObs = new ResizeObserver(size);
+          resizeObs.observe(cv);
         }
         size();
 
@@ -1604,7 +1627,7 @@ export default function PulseExactApp({
             r.rotation.z =
               t * 0.12 * (r.userData.i % 2 ? 1 : -1) + r.userData.i * 0.1;
             const s = 1 + Math.sin(t * 2 + r.userData.i * 0.5) * 0.03;
-            r.scale.set(s, s, 1);
+            r.scale.set(s * ringScale, s * ringScale, 1);
           });
 
           droplets.forEach((d) => {
@@ -1645,14 +1668,20 @@ export default function PulseExactApp({
       if (typeof win.requestIdleCallback === "function") {
         const ricId = win.requestIdleCallback(
           () => {
-            initThreeScene().catch(() => {});
+            initThreeScene().catch((error) => {
+              rootRef.current?.classList.add("gl-fallback");
+              console.warn("WebGL tunnel failed to initialize; showing the CSS fallback.", error);
+            });
           },
           { timeout: 600 }
         );
         return () => win.cancelIdleCallback?.(ricId);
       }
       const tid = setTimeout(() => {
-        initThreeScene().catch(() => {});
+        initThreeScene().catch((error) => {
+          rootRef.current?.classList.add("gl-fallback");
+          console.warn("WebGL tunnel failed to initialize; showing the CSS fallback.", error);
+        });
       }, 220);
       return () => clearTimeout(tid);
     };

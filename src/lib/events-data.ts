@@ -131,6 +131,18 @@ export function buildEventSlug(
   return appendUniqueSuffix ? `${base}-${Date.now().toString(36)}` : base;
 }
 
+function cleanPublicEventDescription(description?: string | null): string {
+  return String(description || "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/\b(?:listed by\s+)?(?:Ticketsasa|Eventbrite|Tikiti|Kunafom)\b/gi, "")
+    .replace(
+      /\b(?:registration and details|registration is hosted by the organizer|in-person and online registration|details and registration|event details and registration)\b:?/gi,
+      ""
+    )
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export function matchesDateWindow(startsAtIso: string, windowType: DateWindow): boolean {
   if (windowType === "all") return true;
   const dt = new Date(startsAtIso);
@@ -318,7 +330,7 @@ export function mapDbEvent(
           : null)
     ),
     featuredOverride: Boolean(e.featured_override),
-    desc: e.description || "",
+    desc: cleanPublicEventDescription(e.description),
     eventFormat: e.event_format || "in_person",
     feeMode: e.fee_mode === "absorb" ? "absorb" : "pass_to_buyer",
     serviceFeePct: options?.serviceFeePct ?? 5,
